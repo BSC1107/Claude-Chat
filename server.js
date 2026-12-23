@@ -12,10 +12,13 @@ const policy = require('./lib/policy');
 const uploads = require('./lib/uploads');
 const S = require('./lib/sessions');
 const files = require('./lib/files');
+const move = require('./lib/move');
+const updater = require('./lib/update');
 
 const PORT = Number(process.env.CHAT_PORT) || 47831, HOST = '127.0.0.1';
 const DATA = path.resolve(__dirname, process.env.CHAT_DATA || '.data'), CONFIG = path.join(DATA, 'config.json'), UPLOADS = path.join(DATA, 'uploads'), PUBLIC = path.join(__dirname, 'public');
 const NO_OPEN = process.argv.includes('--no-open') || !!process.env.CHAT_NO_OPEN;
+const RESTARTED = process.argv.includes('--restarted'); // 由重新啟動鍵叫起來的：視窗已經開著，等舊的放開連接埠就好
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]), ORIGINS = new Set([...HOSTS].map((h) => 'http://' + h));
 const IDLE_MS = 5 * 60000; // 閒置多久讓背後的 Claude 程序休息（省記憶體；下次送訊息自動接回）
 const BUILD = (() => { // 啟動當下的程式內容：再點一次 start.cmd 時，用來分辨正在跑的是不是舊版
@@ -26,12 +29,14 @@ let MODELS = ['Opus', 'Sonnet', 'Haiku'].map((x) => ({ id: x.toLowerCase(), labe
 const MODES = [{ id: 'default', label: '先問我' }, { id: 'acceptEdits', label: '自動改檔' }, { id: 'plan', label: '只規劃' }, { id: 'auto', label: '自動' }];
 
 // ---------- 設定 ----------
-let config = { sessions: {}, folders: [] };
+let config = { sessions: {} };
 try { config = { ...config, ...JSON.parse(fs.readFileSync(CONFIG, 'utf8')) }; } catch (err) { if (err.code !== 'ENOENT') console.error('設定檔讀不到，先用預設值：' + err.message); }
 function saveConfig() { fs.mkdirSync(DATA, { recursive: true }); const tmp = CONFIG + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(config, null, 2)); fs.renameSync(tmp, CONFIG); }
 const prefOf = (sid) => { const p = { mode: DEFAULT_MODE, ...(config.sessions[sid] || {}) }; p.model = p.model || DEFAULT_MODEL; return p; };
 // 批准後 Claude 換了授權模式（計畫核准、以後同類不用問）：畫面和下次接續都要跟著換
 function keepMode(sid, mode) { if (!MODES.some((m) => m.id === mode)) return; config.sessions[sid] = { ...prefOf(sid), mode }; saveConfig(); }
+// 計畫核准後的授權：回到進入「只規劃」之前的；不知道就用預設
+function afterPlan(sid) { const p = prefOf(sid); return p.mode !== 'plan' ? p.mode : p.prev && p.prev !== 'plan' ? p.prev : DEFAULT_MODE; }
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
 // ---------- 即時更新 ----------
@@ -168,8 +173,9 @@ async function state() {
   const items = await S.list(), mine = new Set([...agents.keys(), ...starting.keys()]), out = await S.openElsewhere(mine), have = new Set(items.map((x) => x.sid));
   const view = (x) => { const a = agents.get(x.sid), p = prefOf(x.sid); return { sid: x.sid, title: p.title || x.title, pin: !!p.pin, cwd: x.cwd, ts: a ? Math.max(a.at, x.ts || 0) : x.ts, mode: p.mode, model: p.model, elsewhere: out.has(x.sid), gone: !isDir(x.cwd), status: a ? a.status : 'off', activity: a ? a.activity : '', todos: a ? a.todos : null, modelUsed: a ? a.modelUsed : '' }; };
   const fresh = [...agents.values()].filter((a) => !have.has(a.sid)).map((a) => ({ sid: a.sid, title: a.title || '新對話', cwd: a.cwd, ts: a.at })); // 剛開、還沒寫進紀錄檔的
-  const folders = [...new Set([...items.map((x) => x.cwd), ...config.folders])].filter((p) => !/[\\/]\.claude[\\/]worktrees[\\/]/.test(p) && isDir(p));
-  return { sessions: [...fresh, ...items].map(view).sort((a, b) => b.ts - a.ts), folders, models: MODELS, modes: MODES, limits, build: BUILD, version: VERSION, update,
+  // 只列還有對話的資料夾
+  const folders = [...new Set([...fresh, ...items].map((x) => x.cwd))].filter((p) => !/[\\/]\.claude[\\/]worktrees[\\/]/.test(p) && isDir(p));
+  return { sessions: [...fresh, ...items].map(view).sort((a, b) => b.ts - a.ts), folders, models: MODELS, modes: MODES, limits, build: BUILD, pid: process.pid, version: VERSION, update,
     decisions: [...decisions.values()].map(({ id, sid, tool, risk, canAlways, kind, summary, detail, diff, questions }) => ({ id, sid, tool, risk, canAlways, kind, summary, detail, diff, questions })) };
 }
 const find = async (sid) => (await S.list()).find((x) => x.sid === sid);
@@ -195,8 +201,21 @@ async function image(res, f) {
 }
 
 // 視窗都關掉就結束程式：等 10 秒（重新整理、馬上再開不算），還在執行或等批准的對話先留著，做完才結束
-let seen = 0, opened = false;
+let seen = Date.now(), opened = RESTARTED; // 重新啟動後視窗沒連回來，也會自己結束
 function quit() { for (const a of agents.values()) { try { a.run.close(); } catch { /* 已關 */ } } setTimeout(() => process.exit(0), 200); }
+// 叫起新的一個（它會等連接埠），成功了才能關掉自己
+function respawn() {
+  const args = [...new Set([...process.argv.slice(2), '--no-open', '--restarted'])];
+  return new Promise((ok, no) => { const p = spawn(process.execPath, [__filename, ...args], { cwd: __dirname, detached: true, stdio: 'ignore', windowsHide: true }); p.on('error', no); p.on('spawn', () => { p.unref(); ok(); }); });
+}
+const busyCount = () => [...agents.values()].filter((a) => a.status !== 'idle').length + starting.size;
+async function closeIdle(sid) { const a = agents.get(sid); if (!a) return; a.closing = true; a.run.close(); for (let i = 0; i < 50 && agents.get(sid) === a; i++) await new Promise((r) => setTimeout(r, 100)); }
+const messagesOf = async (sid) => { // 正在執行的看記憶體裡的，其他讀紀錄檔
+  const a = agents.get(sid); if (a) return { msgs: a.base.concat(a.live), ctx: a.ctx, model: a.modelUsed, partial: a.partial, title: a.title, cwd: a.cwd };
+  const it = await find(sid); if (!it) return null; const f = await S.load(it.file);
+  return { msgs: failed.has(sid) ? f.msgs.concat(failed.get(sid)) : f.msgs, ctx: f.ctx, model: f.model, partial: '', title: it.title, cwd: it.cwd };
+};
+let updating = false;
 setInterval(() => { if (opened && !clients.size && !starting.size && Date.now() - seen > 10000 && ![...agents.values()].some((a) => a.status !== 'idle')) { opened = false; quit(); } }, 2000).unref();
 
 async function route(req, res) {
@@ -206,9 +225,15 @@ async function route(req, res) {
   if (req.method === 'GET') {
     if (P === '/api/state') return send(res, 200, await state());
     if (P === '/api/messages') {
-      const sid = url.searchParams.get('sid') || '', a = agents.get(sid), n = Math.min(5000, Number(url.searchParams.get('n')) || 150);
-      let msgs, ctx = a ? a.ctx : 0, model = a ? a.modelUsed : ''; if (a) msgs = a.base.concat(a.live); else { const it = await find(sid); if (!it) return send(res, 404, { error: '找不到這段對話' }); const f = await S.load(it.file); msgs = f.msgs; ctx = f.ctx; model = f.model; if (failed.has(sid)) msgs = msgs.concat(failed.get(sid)); }
-      return send(res, 200, { total: msgs.length, msgs: msgs.slice(-n), partial: a ? a.partial : '', ctx, win: windows()[model] || 0 });
+      const m = await messagesOf(url.searchParams.get('sid') || ''), from = url.searchParams.get('from'); if (!m) return send(res, 404, { error: '找不到這段對話' });
+      let n = Math.min(5000, Number(url.searchParams.get('n')) || 150); if (from) { const i = m.msgs.findIndex((x) => x.ts === from); if (i >= 0) n = Math.max(n, m.msgs.length - i + 10); } // 從搜尋跳過來：至少要給到那一句
+      return send(res, 200, { total: m.msgs.length, msgs: m.msgs.slice(-n), partial: m.partial, ctx: m.ctx, win: windows()[m.model] || 0 });
+    }
+    if (P === '/api/export') { // 匯出成 Markdown 檔
+      const sid = url.searchParams.get('sid') || '', m = await messagesOf(sid); if (!m) return send(res, 404, { error: '找不到這段對話' });
+      const title = prefOf(sid).title || m.title || '對話', name = title.replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').trim().slice(0, 60) || '對話';
+      res.writeHead(200, { ...SAFE, 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="chat.md"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16))}.md` });
+      return res.end(S.toMarkdown(title, m.cwd, m.msgs));
     }
     if (P === '/api/search') { const q = (url.searchParams.get('q') || '').trim(); return send(res, 200, q.length < 2 ? [] : await S.search(q)); }
     if (P === '/api/commands') { // / 指令：對話開著就問它（含專案自己的），沒開就用一般清單
@@ -232,6 +257,7 @@ async function route(req, res) {
   if (req.method !== 'POST' || !ORIGINS.has(req.headers.origin || '') || !/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 403, { error: 'forbidden' });
   const b = await readBody(req), sid = String(b.sid || '');
 
+  if (updating && P !== '/api/dirs') return send(res, 409, { error: '正在更新，請等一下' });
   if (P === '/api/send') { // 送訊息：接續舊對話，或（帶 cwd）開新對話
     const images = (Array.isArray(b.images) ? b.images : []).filter((x) => x && Object.values(IMG).includes(x.type) && typeof x.data === 'string').slice(0, 4).map(({ type, data }) => ({ type, data }));
     let a = agents.get(sid), item = null, cwd = a && a.cwd, id = sid;
@@ -239,7 +265,7 @@ async function route(req, res) {
       if (b.cwd) { // 新對話
         cwd = path.resolve(String(b.cwd).trim().replace(/^"|"$/g, '')); if (!path.isAbsolute(String(b.cwd).trim().replace(/^"|"$/g, '')) || !isDir(cwd)) return send(res, 400, { error: '找不到這個資料夾' });
         id = crypto.randomUUID(); config.sessions[id] = { mode: MODES.some((m) => m.id === b.mode) ? b.mode : DEFAULT_MODE, model: MODELS.some((m) => m.id === b.model) ? b.model : DEFAULT_MODEL };
-        if (!config.folders.includes(cwd)) config.folders.push(cwd); saveConfig();
+        saveConfig();
       } else {
         item = await find(sid); if (!item) return send(res, 404, { error: '找不到這段對話' });
         if (!isDir(item.cwd)) return send(res, 409, { error: '這段對話的資料夾已經不在了，只能看紀錄' });
@@ -266,7 +292,7 @@ async function route(req, res) {
     if (!S.UUID.test(sid)) return send(res, 400, { error: '對話不正確' });
     const a = agents.get(sid), p = prefOf(sid);
     try {
-      if (b.mode !== undefined) { if (!MODES.some((m) => m.id === b.mode)) return send(res, 400, { error: '沒有這個授權' }); if (a) await a.run.setPermissionMode(b.mode); p.mode = b.mode; }
+      if (b.mode !== undefined) { if (!MODES.some((m) => m.id === b.mode)) return send(res, 400, { error: '沒有這個授權' }); if (a) await a.run.setPermissionMode(b.mode); if (b.mode === 'plan' && p.mode !== 'plan') p.prev = p.mode; p.mode = b.mode; }
       if (b.model !== undefined) { if (!MODELS.some((m) => m.id === b.model)) return send(res, 400, { error: '沒有這個模型' }); if (a) { await a.run.setModel(b.model); a.modelUsed = ''; } p.model = b.model; }
     } catch (err) { return send(res, 500, { error: '沒有換成功：' + err.message }); }
     config.sessions[sid] = p; saveConfig(); emit({ t: 'state' });
@@ -282,8 +308,23 @@ async function route(req, res) {
     const it = await find(sid), a = agents.get(sid); if (!it) return send(res, 404, { error: '找不到這段對話' });
     if (a && a.status !== 'idle') return send(res, 409, { error: '這段對話還在執行，請先叫停' });
     if ((await S.openElsewhere(new Set(agents.keys()))).has(sid)) return send(res, 409, { error: '這段對話正開在終端機裡，請先關掉再刪' });
-    if (a) { a.closing = true; a.run.close(); for (let i = 0; i < 50 && agents.get(sid) === a; i++) await new Promise((r) => setTimeout(r, 100)); }
+    await closeIdle(sid);
     await files.recycle(path.resolve(it.file)); delete config.sessions[sid]; saveConfig(); emit({ t: 'state' }); return send(res, 200, { ok: true });
+  }
+  if (P === '/api/dirs') return send(res, 200, await files.dirs(b.path)); // 選資料夾
+  if (P === '/api/relink') { // 專案資料夾搬家了：同一個舊位置（含底下）的對話一起改到新位置
+    const it = await find(sid), to = String(b.cwd || '').trim(); if (!it) return send(res, 404, { error: '找不到這段對話' });
+    if (isDir(it.cwd)) return send(res, 409, { error: '原本的資料夾還在，不用重新指定' });
+    if (!path.isAbsolute(to) || !isDir(to)) return send(res, 400, { error: '找不到這個資料夾' });
+    const from = it.cwd, out = await S.openElsewhere(new Set(agents.keys())), skipped = []; let n = 0;
+    for (const x of await S.list()) {
+      const next = move.remap(x.cwd, from, path.resolve(to)); if (!next || isDir(x.cwd)) continue;
+      const a = agents.get(x.sid);
+      try { if (!isDir(next)) throw new Error('新位置沒有對應的資料夾'); if (out.has(x.sid)) throw new Error('正開在終端機裡'); if (a && a.status !== 'idle') throw new Error('還在執行'); await closeIdle(x.sid); await move.rehome(x.file, x.cwd, next, S.PROJECTS, (f) => files.recycle(path.resolve(f))); S.forget(x.file); n++; }
+      catch (err) { console.error('改路徑失敗：', x.sid, err.message); skipped.push(`${x.title}：${err.message}`); }
+    }
+    emit({ t: 'state' });
+    return n ? send(res, 200, { ok: true, n, skipped }) : send(res, 409, { error: '沒有改成功：' + (skipped[0] || '找不到對話') });
   }
   if (P === '/api/open') { // 用檔案總管開啟專案資料夾
     const a = agents.get(sid), it = a || (await find(sid)); if (!it || !isDir(it.cwd)) return send(res, 404, { error: '資料夾不在了' });
@@ -295,7 +336,10 @@ async function route(req, res) {
     else if (d.kind === 'question') {
       const answers = {}; for (const q of d.questions) { const v = b.answers && b.answers[q.question]; if (typeof v !== 'string' || !v.trim()) return send(res, 400, { error: '還有問題沒有回答' }); answers[q.question] = v.trim(); }
       d.finish({ behavior: 'allow', updatedInput: { ...d.input, answers } });
-    } else if (b.action === 'allow') { if (d.tool === 'ExitPlanMode') keepMode(d.sid, 'default'); d.finish({ behavior: 'allow', updatedInput: d.input }); }
+    } else if (b.action === 'allow') {
+      const mode = d.tool === 'ExitPlanMode' ? afterPlan(d.sid) : ''; if (mode) keepMode(d.sid, mode);
+      d.finish({ behavior: 'allow', updatedInput: d.input, ...(mode ? { updatedPermissions: [{ type: 'setMode', mode, destination: 'session' }] } : {}) });
+    }
     else if (b.action === 'always' && d.canAlways) { const m = d.suggestions.find((x) => x && x.type === 'setMode'); if (m) keepMode(d.sid, m.mode); d.finish({ behavior: 'allow', updatedInput: d.input, updatedPermissions: d.suggestions }); }
     else return send(res, 400, { error: '不支援的決定' });
     return send(res, 200, { ok: true });
@@ -304,6 +348,19 @@ async function route(req, res) {
     const busy = [...agents.values()].filter((a) => a.status !== 'idle').length;
     if (busy && !b.force) return send(res, 409, { error: `還有 ${busy} 段對話在執行` });
     send(res, 200, { ok: true }); return quit();
+  }
+  if (P === '/api/restart') { // 先把新的叫起來（它會等連接埠），成功了才關掉自己
+    const busy = busyCount(); if (busy && !b.force) return send(res, 409, { error: `還有 ${busy} 段對話在執行` });
+    try { await respawn(); } catch (err) { return send(res, 500, { error: '沒有重新啟動成功：' + err.message }); }
+    send(res, 200, { ok: true, pid: process.pid }); return quit();
+  }
+  if (P === '/api/update') { // 一鍵更新：換好檔案就重新啟動
+    if (!update) return send(res, 409, { error: '目前沒有新版' });
+    if (busyCount()) return send(res, 409, { error: `還有 ${busyCount()} 段對話在執行，做完再更新` });
+    updating = true;
+    try { for (const id of [...agents.keys()]) await closeIdle(id); await updater.apply({ root: __dirname, work: path.join(DATA, 'update'), zipUrl: update.url, version: update.version }); await respawn(); }
+    catch (err) { updating = false; console.error(err); return send(res, 500, { error: err.message }); }
+    send(res, 200, { ok: true, pid: process.pid }); return quit();
   }
   return send(res, 404, { error: 'not found' });
 }
@@ -332,7 +389,7 @@ async function takeOver() {
   if (!NO_OPEN) openWindow(hash);
   setTimeout(() => process.exit(0), 500); return false;
 }
-let retry = 0; // 舊的關掉後，等它放開連接埠
+let retry = RESTARTED ? 1 : 0; // 舊的關掉後，等它放開連接埠
 server.on('error', async (err) => {
   if (err.code !== 'EADDRINUSE' || retry > 40) { console.error(err); process.exit(1); }
   if (retry || await takeOver()) { retry++; setTimeout(() => server.listen(PORT, HOST), 250); }
