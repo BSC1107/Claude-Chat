@@ -71,8 +71,14 @@ function mdHtml(src) {
 const copy = (t, b) => navigator.clipboard.writeText(t).then(() => { if (!b) return toast('已複製'); b.textContent = '已複製'; setTimeout(() => { b.textContent = '複製'; }, 1500); }, () => toast('複製失敗'));
 document.addEventListener('click', (e) => { const b = e.target.closest('.pre button'); if (b) copy(b.previousSibling.textContent, b); });
 function md(t, cls) { const d = h('div', { class: cls }); d.innerHTML = mdHtml(t); return d; }
-function shots(t) { // 回覆裡寫到的圖檔路徑直接顯示；不能看的就不顯示
-  const ps = [...new Set(t.match(/[A-Za-z]:[\\/][^\s<>"'`|*?]+?\.(?:png|jpe?g|gif|webp)(?![\w.])/gi) || [])].slice(0, 12); if (!ps.length) return null;
+function shotPaths(t, cwd) { // 完整路徑、相對於專案的路徑、![說明](路徑)、`含空格的 路徑`；網址不算
+  const X = '\\.(?:png|jpe?g|gif|webp)', out = [], add = (p) => { p = p.trim().replace(/^<|>$/g, ''); if (/^[a-z][a-z\d+.-]+:|^[\\/]{2}/i.test(p)) return; if (!/^[A-Za-z]:[\\/]/.test(p)) { if (!cwd) return; p = cwd.replace(/[\\/]+$/, '') + '/' + p.replace(/^\.?[\\/]+/, ''); } out.push(p.replace(/\\/g, '/')); };
+  const rest = t.replace(/https?:\/\/[^\s)>]+/g, ' ').replace(new RegExp('!?\\[[^\\]\\n]*\\]\\(([^()\\n]+?' + X + ')\\)|`([^`\\n]+?' + X + ')`', 'gi'), (m, a, b) => { add(a || b); return ' '; });
+  for (const p of rest.match(new RegExp('(?:[A-Za-z]:[\\\\/])?[^\\s<>"\'`|*?:()（）「」，。、；：]+?' + X + '(?![\\w.])', 'gi')) || []) add(p);
+  return [...new Set(out)].slice(0, 12);
+}
+function shots(t, cwd) { // 回覆裡寫到的圖檔直接顯示；不能看的就不顯示
+  const ps = shotPaths(t, cwd); if (!ps.length) return null;
   return h('div', { class: 'shots' }, ps.map((p) => { const im = h('img', { src: '/api/img?f=' + encodeURIComponent(p), alt: p, title: p, onclick: () => zoom(im.src), onerror: () => im.remove() }); return im; }));
 }
 function zoom(src) { const d = h('dialog', { class: 'zoom', onclick: () => d.close() }, h('img', { src, alt: '' })); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal(); }
@@ -87,7 +93,7 @@ function stepsNode(list, key) {
 }
 function msgNode(m) {
   if (m.r === 's' || m.r === 'n') return h('div', { class: 'msg ' + m.r }, m.t);
-  if (m.r === 'a') { const d = md(m.t, 'msg a md'), g = shots(m.t); if (g) d.append(g); d.append(h('button', { class: 'cp', title: '複製整則回覆', onclick: (e) => copy(m.t, e.target) }, '複製')); return d; }
+  if (m.r === 'a') { const d = md(m.t, 'msg a md'), g = shots(m.t, (cur() || {}).cwd); if (g) d.append(g); d.append(h('button', { class: 'cp', title: '複製整則回覆', onclick: (e) => copy(m.t, e.target) }, '複製')); return d; }
   const n = m.t.split('\n').length; if (!isLong(m.t)) return h('div', { class: 'msg u' }, m.t);
   return h('div', { class: 'msg u' }, h('details', {}, h('summary', {}, clip(m.t.replace(/\s+/g, ' '), 120), h('span', {}, `（共 ${n} 行，點一下展開）`)), m.t));
 }
