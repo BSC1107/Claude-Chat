@@ -1,7 +1,8 @@
 {
   "name": "claude-chat",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Claude Code 的對話視窗：在瀏覽器裡接續和管理你的 Claude Code 對話",
   "main": "server.js",
   "scripts": { "start": "node server.js", "test": "node --test \"tests/*.test.js\"" },

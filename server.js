@@ -30,6 +30,8 @@ let config = { sessions: {}, folders: [] };
 try { config = { ...config, ...JSON.parse(fs.readFileSync(CONFIG, 'utf8')) }; } catch (err) { if (err.code !== 'ENOENT') console.error('設定檔讀不到，先用預設值：' + err.message); }
 function saveConfig() { fs.mkdirSync(DATA, { recursive: true }); const tmp = CONFIG + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(config, null, 2)); fs.renameSync(tmp, CONFIG); }
 const prefOf = (sid) => ({ mode: 'default', model: '', ...(config.sessions[sid] || {}) });
+// 批准後 Claude 換了授權模式（計畫核准、以後同類不用問）：畫面和下次接續都要跟著換
+function keepMode(sid, mode) { if (!MODES.some((m) => m.id === mode)) return; config.sessions[sid] = { ...prefOf(sid), mode }; saveConfig(); }
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
 // ---------- 即時更新 ----------
@@ -147,13 +149,27 @@ async function refreshModels() {
   catch (err) { modelsAt = Date.now() - 24 * 3600000 + 5 * 60000; console.error('查不到模型清單，5 分鐘後再試：' + err.message); }
 }
 
+// ---------- 有沒有新版（有人看著畫面時，一天到 GitHub 看一次 package.json 的版本號；只讀，不送任何資料） ----------
+const VERSION = require('./package.json').version, REPO = 'BSC1107/Claude-Chat';
+const newer = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+let update = null, updateAt = 0;
+async function checkUpdate() {
+  if (!clients.size || Date.now() - updateAt < 24 * 3600000) return;
+  updateAt = Date.now();
+  try {
+    const r = await fetch(`https://raw.githubusercontent.com/${REPO}/main/package.json`, { signal: AbortSignal.timeout(10000) }); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const v = String((await r.json()).version || ''); update = /^\d+\.\d+\.\d+$/.test(v) && newer(v, VERSION) ? { version: v, url: `https://github.com/${REPO}/archive/refs/heads/main.zip` } : null; emit({ t: 'state' });
+  } catch (err) { updateAt = Date.now() - 23 * 3600000; console.error('查不到有沒有新版，1 小時後再試：' + err.message); }
+}
+setInterval(checkUpdate, 10 * 60000).unref();
+
 // ---------- 畫面資料 ----------
 async function state() {
   const items = await S.list(), mine = new Set([...agents.keys(), ...starting.keys()]), out = await S.openElsewhere(mine), have = new Set(items.map((x) => x.sid));
   const view = (x) => { const a = agents.get(x.sid), p = prefOf(x.sid); return { sid: x.sid, title: p.title || x.title, pin: !!p.pin, cwd: x.cwd, ts: a ? Math.max(a.at, x.ts || 0) : x.ts, mode: p.mode, model: p.model, elsewhere: out.has(x.sid), gone: !isDir(x.cwd), status: a ? a.status : 'off', activity: a ? a.activity : '', todos: a ? a.todos : null, modelUsed: a ? a.modelUsed : '' }; };
   const fresh = [...agents.values()].filter((a) => !have.has(a.sid)).map((a) => ({ sid: a.sid, title: a.title || '新對話', cwd: a.cwd, ts: a.at })); // 剛開、還沒寫進紀錄檔的
   const folders = [...new Set([...items.map((x) => x.cwd), ...config.folders])].filter((p) => !/[\\/]\.claude[\\/]worktrees[\\/]/.test(p) && isDir(p));
-  return { sessions: [...fresh, ...items].map(view).sort((a, b) => b.ts - a.ts), folders, models: MODELS, modes: MODES, limits, build: BUILD,
+  return { sessions: [...fresh, ...items].map(view).sort((a, b) => b.ts - a.ts), folders, models: MODELS, modes: MODES, limits, build: BUILD, version: VERSION, update,
     decisions: [...decisions.values()].map(({ id, sid, tool, risk, canAlways, kind, summary, detail, diff, questions }) => ({ id, sid, tool, risk, canAlways, kind, summary, detail, diff, questions })) };
 }
 const find = async (sid) => (await S.list()).find((x) => x.sid === sid);
@@ -201,7 +217,7 @@ async function route(req, res) {
     if (P === '/api/events') {
       if (req.headers['sec-fetch-site'] === 'cross-site') return send(res, 403, { error: 'forbidden' });
       res.writeHead(200, { ...SAFE, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write(': ok\n\n');
-      clients.add(res); req.on('close', () => clients.delete(res)); refreshLimits(); refreshModels(); return;
+      clients.add(res); req.on('close', () => clients.delete(res)); refreshLimits(); refreshModels(); checkUpdate(); return;
     }
     const f = path.join(PUBLIC, P === '/' ? 'index.html' : path.normalize(decodeURIComponent(P))), rel = path.relative(PUBLIC, f);
     if (rel.startsWith('..') || path.isAbsolute(rel) || !TYPES[path.extname(f)]) return send(res, 404, { error: 'not found' });
@@ -273,8 +289,8 @@ async function route(req, res) {
     else if (d.kind === 'question') {
       const answers = {}; for (const q of d.questions) { const v = b.answers && b.answers[q.question]; if (typeof v !== 'string' || !v.trim()) return send(res, 400, { error: '還有問題沒有回答' }); answers[q.question] = v.trim(); }
       d.finish({ behavior: 'allow', updatedInput: { ...d.input, answers } });
-    } else if (b.action === 'allow') d.finish({ behavior: 'allow', updatedInput: d.input });
-    else if (b.action === 'always' && d.canAlways) d.finish({ behavior: 'allow', updatedInput: d.input, updatedPermissions: d.suggestions });
+    } else if (b.action === 'allow') { if (d.tool === 'ExitPlanMode') keepMode(d.sid, 'default'); d.finish({ behavior: 'allow', updatedInput: d.input }); }
+    else if (b.action === 'always' && d.canAlways) { const m = d.suggestions.find((x) => x && x.type === 'setMode'); if (m) keepMode(d.sid, m.mode); d.finish({ behavior: 'allow', updatedInput: d.input, updatedPermissions: d.suggestions }); }
     else return send(res, 400, { error: '不支援的決定' });
     return send(res, 200, { ok: true });
   }
