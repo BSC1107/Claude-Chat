@@ -11,6 +11,7 @@ const claude = require('./runtime/claude');
 const policy = require('./lib/policy');
 const uploads = require('./lib/uploads');
 const S = require('./lib/sessions');
+const files = require('./lib/files');
 
 const PORT = Number(process.env.CHAT_PORT) || 47831, HOST = '127.0.0.1';
 const DATA = path.resolve(__dirname, process.env.CHAT_DATA || '.data'), CONFIG = path.join(DATA, 'config.json'), UPLOADS = path.join(DATA, 'uploads'), PUBLIC = path.join(__dirname, 'public');
@@ -77,8 +78,10 @@ async function pump(a) {
       else if (e.type === 'Text') { a.partial = ''; a.live.push({ r: 'a', t: e.text, ts: now() }); }
       else if (e.type === 'ToolStarted') { const m = S.stepOf(e.name, e.input, now()); m.id = e.id; a.activity = m.t; todos(a, e.name, e.input || {}); a.live.push(m); }
       else if (e.type === 'ToolFinished') { const m = e.isError && a.live.find((x) => x.id === e.id); if (m) { m.err = S.clip(e.output, 1500); emit({ t: 'msg', sid: a.sid }); } }
-      else if (e.type === 'MessageDone') { emit({ t: 'msg', sid: a.sid }); emit({ t: 'state' }); }
+      else if (e.type === 'Compacted') { a.ctx = e.context; a.live.push({ r: 'n', t: '對話已壓縮，前面的內容整理成摘要', ts: now() }); emit({ t: 'msg', sid: a.sid }); }
+      else if (e.type === 'MessageDone') { if (e.context) a.ctx = e.context; emit({ t: 'msg', sid: a.sid }); emit({ t: 'state' }); }
       else if (e.type === 'RunCompleted' || e.type === 'RunFailed') {
+        if (Object.entries(e.windows || {}).some(([k, v]) => windows()[k] !== v)) { config.windows = { ...windows(), ...e.windows }; saveConfig(); }
         if (!e.ok) a.live.push({ r: 's', t: a.stopped ? '已叫停' : '沒有正常完成：' + S.clip(e.reason, 500), ts: now() });
         else if (!a.stopped) emit({ t: 'note', sid: a.sid, done: 1, text: '回覆好了' });
         a.stopped = false; a.partial = ''; a.status = 'idle'; a.activity = ''; rest(a);
@@ -96,11 +99,12 @@ async function pump(a) {
     emit({ t: 'msg', sid: a.sid }); emit({ t: 'state' });
   }
 }
+const windows = () => config.windows || {}; // 模型 → 對話長度上限（用過才知道）
 const failed = new Map(); // 中斷原因：對話檔裡不會有，要另外顯示
 
 async function launch(sid, cwd, item) {
   fs.mkdirSync(UPLOADS, { recursive: true }); // 要先存在，Claude 讀附檔才不用每次請示
-  const p = prefOf(sid), a = { sid, cwd, status: 'idle', activity: '', partial: '', live: [], base: item ? (await S.messages(item.file)).slice() : [], todos: null, title: item ? item.title : '', modelUsed: '', at: Date.now() };
+  const p = prefOf(sid), old = item ? await S.load(item.file) : { msgs: [], ctx: 0, model: '' }, a = { ctx: old.ctx, sid, cwd, status: 'idle', activity: '', partial: '', live: [], base: old.msgs.slice(), todos: null, title: item ? item.title : '', modelUsed: old.model, at: Date.now() };
   a.run = await claude.start({ sessionId: sid, resume: !!item, cwd, permissionMode: p.mode, model: p.model, extraDirs: [UPLOADS],
     onApproval: (n, i, o) => ask(a, n, i || {}, o),
     onPreTool: (n, i) => { const why = policy.riskOf(n, i); return why ? { ask: '高風險操作：' + why } : null; } });
@@ -116,35 +120,37 @@ async function agentFor(sid, cwd, item) {
 
 // ---------- 剩餘額度（只在有人看著畫面時查，最多 5 分鐘一次） ----------
 let limits = { items: [], ts: 0 }, limitsBusy = false;
-async function refreshLimits() {
-  if (limitsBusy || !clients.size || Date.now() - limits.ts < 5 * 60000) return;
+async function refreshLimits(force) {
+  if (limitsBusy || !clients.size || Date.now() - limits.ts < (force === true ? 15000 : 5 * 60000)) return;
   limitsBusy = true;
   try {
     fs.mkdirSync(DATA, { recursive: true });
-    const r = ((await claude.rateLimits(DATA)) || {}).rate_limits, items = [];
+    const u = (await claude.rateLimits(DATA)) || {}, r = u.rate_limits, items = [];
     const add = (label, w) => { if (w && typeof w.utilization === 'number') items.push({ label, left: Math.max(0, 100 - Math.round(w.utilization)), resets: w.resets_at || '' }); };
-    if (r) { add('5 小時', r.five_hour); add('本週', r.seven_day); }
-    limits = { items, ts: Date.now() }; emit({ t: 'state' });
-  } catch (err) { limits.ts = Date.now(); console.error('查不到剩餘額度：' + err.message); } finally { limitsBusy = false; }
+    if (r) { add('5 小時', r.five_hour); add('本週', r.seven_day); for (const m of r.model_scoped || []) add('本週 ' + m.display_name, m); }
+    const x = r && r.extra_usage, money = (n) => (n / 10 ** (x.decimal_places || 2)).toFixed(2);
+    const extra = x && x.is_enabled && typeof x.used_credits === 'number' ? `加購用量：已用 ${money(x.used_credits)}${x.monthly_limit ? ' / ' + money(x.monthly_limit) : ''} ${x.currency || ''}`.trim() : '';
+    limits = { items, extra, ts: Date.now(), note: items.length ? '' : u.rate_limits_available === false ? '這個帳號沒有額度上限可以顯示' : '目前沒有額度資料' }; emit({ t: 'state' });
+  } catch (err) { limits = { ...limits, ts: Date.now(), note: limits.items.length ? '' : '暫時查不到額度' }; emit({ t: 'state' }); console.error('查不到剩餘額度：' + err.message); } finally { limitsBusy = false; }
 }
 setInterval(refreshLimits, 60000).unref();
 
 // ---------- 可以選的模型（開畫面時查一次，之後每天更新） ----------
-let modelsAt = 0;
+let modelsAt = 0, commands = [];
 async function refreshModels() {
   if (Date.now() - modelsAt < 24 * 3600000) return;
   modelsAt = Date.now();
-  try { fs.mkdirSync(DATA, { recursive: true }); const l = await claude.models(DATA); if (l.length) { MODELS = [FOLLOW, ...l]; emit({ t: 'state' }); } }
+  try { fs.mkdirSync(DATA, { recursive: true }); const l = await claude.catalog(DATA); commands = l.commands || []; if (l.models.length) { MODELS = [FOLLOW, ...l.models]; emit({ t: 'state' }); } }
   catch (err) { modelsAt = Date.now() - 24 * 3600000 + 5 * 60000; console.error('查不到模型清單，5 分鐘後再試：' + err.message); }
 }
 
 // ---------- 畫面資料 ----------
 async function state() {
   const items = await S.list(), mine = new Set([...agents.keys(), ...starting.keys()]), out = await S.openElsewhere(mine), have = new Set(items.map((x) => x.sid));
-  const view = (x) => { const a = agents.get(x.sid), p = prefOf(x.sid); return { sid: x.sid, title: x.title, cwd: x.cwd, ts: a ? Math.max(a.at, x.ts || 0) : x.ts, mode: p.mode, model: p.model, elsewhere: out.has(x.sid), gone: !isDir(x.cwd), status: a ? a.status : 'off', activity: a ? a.activity : '', todos: a ? a.todos : null, modelUsed: a ? a.modelUsed : '' }; };
+  const view = (x) => { const a = agents.get(x.sid), p = prefOf(x.sid); return { sid: x.sid, title: p.title || x.title, pin: !!p.pin, cwd: x.cwd, ts: a ? Math.max(a.at, x.ts || 0) : x.ts, mode: p.mode, model: p.model, elsewhere: out.has(x.sid), gone: !isDir(x.cwd), status: a ? a.status : 'off', activity: a ? a.activity : '', todos: a ? a.todos : null, modelUsed: a ? a.modelUsed : '' }; };
   const fresh = [...agents.values()].filter((a) => !have.has(a.sid)).map((a) => ({ sid: a.sid, title: a.title || '新對話', cwd: a.cwd, ts: a.at })); // 剛開、還沒寫進紀錄檔的
   const folders = [...new Set([...items.map((x) => x.cwd), ...config.folders])].filter((p) => !/[\\/]\.claude[\\/]worktrees[\\/]/.test(p) && isDir(p));
-  return { sessions: [...fresh, ...items].map(view).sort((a, b) => b.ts - a.ts), folders, models: MODELS, modes: MODES, limits: limits.items,
+  return { sessions: [...fresh, ...items].map(view).sort((a, b) => b.ts - a.ts), folders, models: MODELS, modes: MODES, limits,
     decisions: [...decisions.values()].map(({ id, sid, tool, risk, canAlways, kind, summary, detail, diff, questions }) => ({ id, sid, tool, risk, canAlways, kind, summary, detail, diff, questions })) };
 }
 const find = async (sid) => (await S.list()).find((x) => x.sid === sid);
@@ -176,8 +182,17 @@ async function route(req, res) {
     if (P === '/api/state') return send(res, 200, await state());
     if (P === '/api/messages') {
       const sid = url.searchParams.get('sid') || '', a = agents.get(sid), n = Math.min(5000, Number(url.searchParams.get('n')) || 150);
-      let msgs; if (a) msgs = a.base.concat(a.live); else { const it = await find(sid); if (!it) return send(res, 404, { error: '找不到這段對話' }); msgs = await S.messages(it.file); if (failed.has(sid)) msgs = msgs.concat(failed.get(sid)); }
-      return send(res, 200, { total: msgs.length, msgs: msgs.slice(-n), partial: a ? a.partial : '' });
+      let msgs, ctx = a ? a.ctx : 0, model = a ? a.modelUsed : ''; if (a) msgs = a.base.concat(a.live); else { const it = await find(sid); if (!it) return send(res, 404, { error: '找不到這段對話' }); const f = await S.load(it.file); msgs = f.msgs; ctx = f.ctx; model = f.model; if (failed.has(sid)) msgs = msgs.concat(failed.get(sid)); }
+      return send(res, 200, { total: msgs.length, msgs: msgs.slice(-n), partial: a ? a.partial : '', ctx, win: windows()[model] || 0 });
+    }
+    if (P === '/api/search') { const q = (url.searchParams.get('q') || '').trim(); return send(res, 200, q.length < 2 ? [] : await S.search(q)); }
+    if (P === '/api/commands') { // / 指令：對話開著就問它（含專案自己的），沒開就用一般清單
+      const a = agents.get(url.searchParams.get('sid') || ''); let l = commands; if (a) { try { l = await a.run.commands(); } catch { /* 用一般清單 */ } }
+      return send(res, 200, l.filter((c) => c && c.name && !c.name.startsWith('__')).map((c) => ({ name: c.name, desc: S.clip(c.description, 120), hint: S.clip(c.argumentHint, 60) })));
+    }
+    if (P === '/api/files') { // @ 選檔案：只列出已知專案資料夾
+      const cwd = url.searchParams.get('cwd') || ''; if (!(await state()).folders.includes(cwd) && ![...agents.values()].some((a) => a.cwd === cwd)) return send(res, 403, { error: '不是專案資料夾' });
+      return send(res, 200, files.rank(await files.all(cwd), (url.searchParams.get('q') || '').replace(/\\/g, '/')));
     }
     if (P === '/api/img') return image(res, url.searchParams.get('f') || '');
     if (P === '/api/events') {
@@ -231,6 +246,23 @@ async function route(req, res) {
     } catch (err) { return send(res, 500, { error: '沒有換成功：' + err.message }); }
     config.sessions[sid] = p; saveConfig(); emit({ t: 'state' });
     return send(res, 200, { ok: true });
+  }
+  if (P === '/api/limits') { await refreshLimits(true); return send(res, 200, { ok: true }); }
+  if (P === '/api/label') { // 改名、釘選（只影響這裡的清單，不改 Claude Code 的紀錄）
+    if (!S.UUID.test(sid)) return send(res, 400, { error: '對話不正確' });
+    const p = prefOf(sid); if (typeof b.title === 'string') { const t = S.clip(b.title.trim(), 80); if (t) p.title = t; else delete p.title; } if (typeof b.pin === 'boolean') { if (b.pin) p.pin = true; else delete p.pin; }
+    config.sessions[sid] = p; saveConfig(); emit({ t: 'state' }); return send(res, 200, { ok: true });
+  }
+  if (P === '/api/delete') { // 對話紀錄移到資源回收筒
+    const it = await find(sid), a = agents.get(sid); if (!it) return send(res, 404, { error: '找不到這段對話' });
+    if (a && a.status !== 'idle') return send(res, 409, { error: '這段對話還在執行，請先叫停' });
+    if ((await S.openElsewhere(new Set(agents.keys()))).has(sid)) return send(res, 409, { error: '這段對話正開在終端機裡，請先關掉再刪' });
+    if (a) { a.closing = true; a.run.close(); for (let i = 0; i < 50 && agents.get(sid) === a; i++) await new Promise((r) => setTimeout(r, 100)); }
+    await files.recycle(path.resolve(it.file)); delete config.sessions[sid]; saveConfig(); emit({ t: 'state' }); return send(res, 200, { ok: true });
+  }
+  if (P === '/api/open') { // 用檔案總管開啟專案資料夾
+    const a = agents.get(sid), it = a || (await find(sid)); if (!it || !isDir(it.cwd)) return send(res, 404, { error: '資料夾不在了' });
+    spawn(process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open', [path.resolve(it.cwd)], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); return send(res, 200, { ok: true });
   }
   if (P === '/api/decide') {
     const d = decisions.get(String(b.id || '')); if (!d) return send(res, 404, { error: '這件事已經處理過了' });

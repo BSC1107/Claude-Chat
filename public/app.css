@@ -18,7 +18,15 @@ input, select { background: var(--panel); border: 1px solid var(--line); border-
 .it b, .it small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .it b { font-weight: 500; font-size: 14px; } .it small { grid-column: 2; color: var(--dim); font-size: 12px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; } .dot.working { background: var(--accent); animation: beat 1.4s infinite; } .dot.waiting { background: var(--warn); } .dot.new { background: var(--ok); }
 @keyframes beat { 50% { opacity: .35; } }
-#limits { font-size: 12px; color: var(--dim); display: flex; gap: 14px; } #limits b { color: var(--text); } #limits .low b { color: var(--bad); }
+#limits { font-size: 12px; color: var(--dim); display: grid; gap: 7px; border-top: 1px solid var(--line); padding-top: 10px; line-height: 1.5; } #limits:empty { display: none; }
+#limits .lh { display: flex; align-items: center; justify-content: space-between; } #limits .lr { display: flex; justify-content: space-between; gap: 8px; } #limits b { color: var(--text); } #limits .bar { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; } #limits .bar i { display: block; height: 100%; background: var(--ok); }
+#limits .mid .bar i { background: var(--warn); } #limits .low .bar i { background: var(--bad); } #limits .low b { color: var(--bad); }
+.sec { color: var(--dim); font-size: 12px; padding: 8px 8px 2px; } .it small.sn { white-space: normal; }
+#menu { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; padding: 4px; max-height: 44vh; overflow-y: auto; } #menu[hidden] { display: none; }
+#menu button { display: flex; gap: 12px; width: 100%; border: 0; background: none; text-align: left; padding: 4px 10px; font-size: 14px; } #menu button.on { background: var(--user); } #menu b { flex: none; font-weight: 600; } #menu span { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.pop { position: fixed; z-index: 5; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px; display: grid; min-width: 210px; } .pop button { border: 0; background: none; text-align: left; font-size: 14px; } .pop button:hover, .pop button:focus-visible { background: var(--user); }
+.ctx { font-size: 13px; white-space: nowrap; } .ctx.hot { color: var(--warn); border-color: var(--warn); } .msg.n { color: var(--dim); font-size: 13px; text-align: center; }
+.msg.a { position: relative; } .cp { position: absolute; right: 0; bottom: -4px; font-size: 12px; padding: 0 8px; opacity: 0; } .msg.a:hover > .cp, .cp:focus-visible { opacity: 1; } dialog input { width: 100%; }
 
 #main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
 #main.drop { outline: 2px dashed var(--accent); outline-offset: -8px; }

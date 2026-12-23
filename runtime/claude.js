@@ -63,7 +63,8 @@ function normalize(m) {
       if (b.type === 'text' && b.text && b.text.trim()) out.push({ type: 'Text', text: b.text.trim(), working: true });
       else if (b.type === 'tool_use') out.push({ type: 'ToolStarted', id: b.id || '', name: b.name, input: b.input || {}, working: true });
     }
-    out.push({ type: 'MessageDone', working: true });
+    const u = (m.message && m.message.usage) || {};
+    out.push({ type: 'MessageDone', working: true, context: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) }); // context：這段對話目前有多長（token）
     return out;
   }
   if (m.type === 'user' && m.message && Array.isArray(m.message.content)) { // 工具執行結果
@@ -74,12 +75,14 @@ function normalize(m) {
     }
     return out.length ? out : [{ type: 'Activity' }];
   }
+  if (m.type === 'system' && m.subtype === 'compact_boundary') return [{ type: 'Compacted', context: (m.compact_metadata && m.compact_metadata.post_tokens) || 0 }];
   if (m.type === 'result') {
     const ok = m.subtype === 'success' && !m.is_error;
     const u = m.usage || {};
     return [{
       type: ok ? 'RunCompleted' : 'RunFailed', ok,
       reason: ok ? '' : String((typeof m.result === 'string' && m.result) || m.subtype || 'error'),
+      windows: Object.fromEntries(Object.entries(m.modelUsage || {}).filter(([, v]) => v && v.contextWindow).map(([k, v]) => [k, v.contextWindow])), // 各模型的對話長度上限
       usage: { input: u.input_tokens || 0, output: u.output_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0 },
       costUsd: typeof m.total_cost_usd === 'number' ? m.total_cost_usd : null, // 估算值，不是帳單
     }];
@@ -142,6 +145,7 @@ async function start(o) {
     cancel: () => q.interrupt(),
     setModel: (m) => q.setModel(m || undefined),
     setPermissionMode: (m) => q.setPermissionMode(m),
+    commands: () => q.supportedCommands(),
     endInput: () => inbox.close(), // 不再送新訊息：手上的做完就結束程序
     close() { try { q.close(); } catch { /* 已經停了 */ } inbox.close(); },
   };
@@ -162,15 +166,15 @@ async function rateLimits(cwd) {
   } finally { wake(); try { q.close(); } catch { /* 已關 */ } }
 }
 
-// 這個帳號可以選的模型（不送訊息、不花額度）。latest：true 是「最新版」別名，false 是指定的舊版本
-async function models(cwd) {
+// 這個帳號可以選的模型，和可以用的 / 指令（不送訊息、不花額度）。latest：true 是「最新版」別名，false 是指定的舊版本
+async function catalog(cwd) {
   const sdk = await loadSdk();
   let wake; const idle = new Promise((r) => { wake = r; });
-  const q = sdk.query({ prompt: { [Symbol.asyncIterator]() { return { next: () => idle.then(() => ({ done: true, value: undefined })) }; } }, options: { cwd, tools: [], settingSources: [] } });
+  const q = sdk.query({ prompt: { [Symbol.asyncIterator]() { return { next: () => idle.then(() => ({ done: true, value: undefined })) }; } }, options: { cwd } });
   (async () => { try { for await (const m of q) void m; } catch { /* 查完就關 */ } })();
   try {
-    const list = await Promise.race([q.supportedModels(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 30000))]);
-    return list.filter((m) => m && m.value && m.value !== 'default').map((m) => ({ id: m.value, label: m.displayName || m.value, latest: !m.overflow }));
+    const [list, commands] = await Promise.race([Promise.all([q.supportedModels(), q.supportedCommands()]), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 30000))]);
+    return { commands, models: list.filter((m) => m && m.value && m.value !== 'default').map((m) => ({ id: m.value, label: m.displayName || m.value, latest: !m.overflow })) };
   } finally { wake(); try { q.close(); } catch { /* 已關 */ } }
 }
 
@@ -186,4 +190,4 @@ async function health() {
   return out;
 }
 
-module.exports = { health, preToolHook, id: ID, capabilities: CAPABILITIES, permissionModes: PERMISSION_MODES, start, normalize, rateLimits, models, makeInbox };
+module.exports = { health, preToolHook, id: ID, capabilities: CAPABILITIES, permissionModes: PERMISSION_MODES, start, normalize, rateLimits, catalog, makeInbox };

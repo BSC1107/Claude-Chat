@@ -15,22 +15,24 @@ const base = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || p;
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s);
 function toast(t) { $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('show'), 4200); }
 function ago(ts) { const m = Math.floor((Date.now() - ts) / 60000); return m < 1 ? '剛剛' : m < 60 ? m + ' 分鐘前' : m < 1440 ? Math.floor(m / 60) + ' 小時前' : m < 43200 ? Math.floor(m / 1440) + ' 天前' : new Date(ts).toLocaleDateString('zh-TW'); }
-function confirmBox(text, okText) {
-  return new Promise((res) => { let v = false; const d = h('dialog', {}, h('p', {}, text), h('div', { class: 'row' }, h('button', { onclick: () => d.close() }, '取消'), h('button', { class: 'primary', onclick: () => { v = true; d.close(); } }, okText))); d.addEventListener('close', () => { d.remove(); res(v); }); document.body.append(d); d.showModal(); });
+// input 有給：可以輸入文字，回傳輸入的字（取消是 false）
+function confirmBox(text, okText, input) {
+  return new Promise((res) => { let v = false; const inp = input === undefined ? null : h('input', { type: 'text', value: input, 'aria-label': text }), yes = () => { v = inp ? inp.value : true; d.close(); }; const d = h('dialog', {}, h('p', {}, text), inp, h('div', { class: 'row' }, h('button', { onclick: () => d.close() }, '取消'), h('button', { class: 'primary', onclick: yes }, okText))); if (inp) inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); yes(); } }; d.addEventListener('close', () => { d.remove(); res(v); }); document.body.append(d); d.showModal(); });
 }
 
 // ---------- 長文字貼上自動縮小 ----------
 // 超過 10 行或 700 字就收成「［貼上文字 #1：120 行・3400 字］」；送出時（post）換回全文。點兩下展開、Backspace 整段刪除
 const PASTE = { store: new Map(), n: 0, re: /［貼上文字 #(\d+)：[^］]*］/g };
 const pasteFull = (v) => (typeof v === 'string' && PASTE.store.size ? v.replace(PASTE.re, (m, id) => (PASTE.store.has(+id) ? PASTE.store.get(+id) : m)) : v);
+const isLong = (t) => t.length > 700 || t.split('\n').length > 10;
+function fold(t) { const id = ++PASTE.n; PASTE.store.set(id, t); return `［貼上文字 #${id}：${t.split('\n').length} 行・${t.length} 字］`; }
 function pasteAt(ta, pos, before) { for (const m of ta.value.matchAll(PASTE.re)) { const e = m.index + m[0].length; if (PASTE.store.has(+m[1]) && (before ? e === pos : m.index <= pos && pos <= e)) return { s: m.index, e, id: +m[1] }; } return null; }
 $('ta').addEventListener('paste', (e) => {
   const cd = e.clipboardData; if (!cd) return;
   if (cd.files.length) { e.preventDefault(); return addFiles(cd.files); }
-  const text = cd.getData('text/plain').replace(/\r\n?/g, '\n').trimEnd(), lines = text.split('\n').length;
-  if (lines <= 10 && text.length <= 700) return;
-  e.preventDefault(); const id = ++PASTE.n; PASTE.store.set(id, text);
-  document.execCommand('insertText', false, `［貼上文字 #${id}：${lines} 行・${text.length} 字］`); // 這樣才能按 Ctrl+Z 復原
+  const text = cd.getData('text/plain').replace(/\r\n?/g, '\n').trimEnd();
+  if (!isLong(text)) return;
+  e.preventDefault(); document.execCommand('insertText', false, fold(text)); // 這樣才能按 Ctrl+Z 復原
   if (!PASTE.told) { PASTE.told = true; toast('文字較長，已縮成一小段，送出時會是全文。點兩下可以展開'); }
 });
 $('ta').addEventListener('dblclick', (e) => { const ta = e.target, r = pasteAt(ta, ta.selectionStart); if (r) { ta.setSelectionRange(r.s, r.e); document.execCommand('insertText', false, PASTE.store.get(r.id)); } });
@@ -66,7 +68,8 @@ function mdHtml(src) {
   }
   return out.join('');
 }
-document.addEventListener('click', (e) => { const b = e.target.closest('.pre button'); if (b) navigator.clipboard.writeText(b.previousSibling.textContent).then(() => { b.textContent = '已複製'; setTimeout(() => { b.textContent = '複製'; }, 1500); }, () => toast('複製失敗')); });
+const copy = (t, b) => navigator.clipboard.writeText(t).then(() => { if (!b) return toast('已複製'); b.textContent = '已複製'; setTimeout(() => { b.textContent = '複製'; }, 1500); }, () => toast('複製失敗'));
+document.addEventListener('click', (e) => { const b = e.target.closest('.pre button'); if (b) copy(b.previousSibling.textContent, b); });
 function md(t, cls) { const d = h('div', { class: cls }); d.innerHTML = mdHtml(t); return d; }
 function shots(t) { // 回覆裡寫到的圖檔路徑直接顯示；不能看的就不顯示
   const ps = [...new Set(t.match(/[A-Za-z]:[\\/][^\s<>"'`|*?]+?\.(?:png|jpe?g|gif|webp)(?![\w.])/gi) || [])].slice(0, 12); if (!ps.length) return null;
@@ -83,9 +86,9 @@ function stepsNode(list, key) {
   el.addEventListener('toggle', () => { el.open ? openSteps.add(key) : openSteps.delete(key); }); return el;
 }
 function msgNode(m) {
-  if (m.r === 's') return h('div', { class: 'msg s' }, m.t);
-  if (m.r === 'a') { const d = md(m.t, 'msg a md'), g = shots(m.t); if (g) d.append(g); return d; }
-  const n = m.t.split('\n').length; if (n <= 10 && m.t.length <= 700) return h('div', { class: 'msg u' }, m.t);
+  if (m.r === 's' || m.r === 'n') return h('div', { class: 'msg ' + m.r }, m.t);
+  if (m.r === 'a') { const d = md(m.t, 'msg a md'), g = shots(m.t); if (g) d.append(g); d.append(h('button', { class: 'cp', title: '複製整則回覆', onclick: (e) => copy(m.t, e.target) }, '複製')); return d; }
+  const n = m.t.split('\n').length; if (!isLong(m.t)) return h('div', { class: 'msg u' }, m.t);
   return h('div', { class: 'msg u' }, h('details', {}, h('summary', {}, clip(m.t.replace(/\s+/g, ' '), 120), h('span', {}, `（共 ${n} 行，點一下展開）`)), m.t));
 }
 function blocks() { // 連續的工具步驟收成一行
@@ -115,7 +118,7 @@ let pT = 0; function drawPartial() { if (pT) return; pT = requestAnimationFrame(
 let fetchN = 0;
 async function fetchChat() {
   const sid = sel, n = ++fetchN; if (!sid) return;
-  try { const r = await fetch(`/api/messages?n=${limitN}&sid=${encodeURIComponent(sid)}`), j = await r.json(); if (sel !== sid || n !== fetchN) return; if (!r.ok) { select(''); return; } chat = j; drawMsgs(); } catch { /* 斷線時等重新連上再抓 */ }
+  try { const r = await fetch(`/api/messages?n=${limitN}&sid=${encodeURIComponent(sid)}`), j = await r.json(); if (sel !== sid || n !== fetchN) return; if (!r.ok) { select(''); return; } chat = j; drawMsgs(); drawHead(); } catch { /* 斷線時等重新連上再抓 */ }
 }
 
 // ---------- 新對話 ----------
@@ -150,20 +153,48 @@ function card(d) {
 function drawSide() {
   const q = $('q').value.trim().toLowerCase(), f = $('folder').value, el = $('folder'), sig = state.folders.join('|');
   if (el._s !== sig) { el._s = sig; el.replaceChildren(h('option', { value: '' }, '所有專案'), ...state.folders.map((p) => h('option', { value: p, title: p }, base(p)))); el.value = state.folders.includes(f) ? f : ''; }
-  const hit = state.sessions.filter((s) => (!el.value || s.cwd === el.value) && (!q || (s.title + ' ' + s.cwd).toLowerCase().includes(q))), rows = hit.slice(0, 200);
-  const s2 = JSON.stringify([sel, hit.length, rows.map((s) => [s.sid, s.title, s.status, ago(s.ts), s.elsewhere, unread.has(s.sid)])]);
-  if ($('list')._s !== s2) { $('list')._s = s2; $('list').replaceChildren(...rows.map((s) => h('button', { class: 'it' + (s.sid === sel ? ' on' : ''), title: s.title + '\n' + s.cwd, onclick: () => select(s.sid) }, h('i', { class: 'dot ' + (unread.has(s.sid) && s.status !== 'working' && s.status !== 'waiting' ? 'new' : s.status) }), h('b', {}, s.title), h('small', {}, `${base(s.cwd)}・${s.status === 'waiting' ? '等你批准' : s.status === 'working' ? '執行中' : s.elsewhere ? '開在終端機' : ago(s.ts)}`))), hit.length > rows.length ? h('div', { class: 'more' }, `還有 ${hit.length - rows.length} 段，用搜尋找`) : ''); }
-  $('limits').replaceChildren(...state.limits.map((x) => h('span', { class: x.left < 15 ? 'low' : '', title: x.resets ? '重置：' + new Date(x.resets).toLocaleString('zh-TW', { hour12: false }) : '' }, x.label + ' 剩 ', h('b', {}, x.left + '%'))));
+  const inF = (s) => !el.value || s.cwd === el.value, hit = state.sessions.filter((s) => inF(s) && (!q || (s.title + ' ' + s.cwd).toLowerCase().includes(q))).sort((a, b) => b.pin - a.pin), rows = hit.slice(0, 200);
+  const deep = q && found.q === q ? found.list.map((x) => ({ x, s: state.sessions.find((s) => s.sid === x.sid) })).filter((y) => y.s && inF(y.s) && !hit.includes(y.s)) : [];
+  const s2 = JSON.stringify([sel, hit.length, rows.map((s) => [s.sid, s.title, s.status, ago(s.ts), s.elsewhere, s.pin, unread.has(s.sid)]), found.busy, deep.map((y) => y.x)]);
+  const row = (s, snip) => h('button', { class: 'it' + (s.sid === sel ? ' on' : ''), title: s.title + '\n' + s.cwd, onclick: () => select(s.sid), oncontextmenu: (e) => { e.preventDefault(); more(s, e.clientX, e.clientY); } }, h('i', { class: 'dot ' + (unread.has(s.sid) && s.status !== 'working' && s.status !== 'waiting' ? 'new' : s.status) }), h('b', {}, (s.pin ? '📌 ' : '') + s.title), snip ? h('small', { class: 'sn' }, snip) : h('small', {}, `${base(s.cwd)}・${s.status === 'waiting' ? '等你批准' : s.status === 'working' ? '執行中' : s.elsewhere ? '開在終端機' : ago(s.ts)}`));
+  if ($('list')._s !== s2) { $('list')._s = s2; $('list').replaceChildren(...rows.map((s) => row(s)), ...(deep.length ? [h('div', { class: 'sec' }, '對話內容有提到'), ...deep.map((y) => row(y.s, y.x.snip))] : []), found.busy ? h('div', { class: 'sec' }, '正在找對話內容…') : q && !hit.length && !deep.length ? h('div', { class: 'sec' }, '找不到') : '', hit.length > rows.length ? h('div', { class: 'more' }, `還有 ${hit.length - rows.length} 段，用搜尋找`) : ''); }
+  const L = state.limits, s3 = JSON.stringify([L, Math.floor(Date.now() / 60000)]); if ($('limits')._s === s3) return; $('limits')._s = s3;
+  if (!L.ts) return $('limits').replaceChildren(h('span', {}, '正在查剩餘額度…'));
+  $('limits').replaceChildren(h('div', { class: 'lh' }, h('span', {}, '剩餘額度'), h('button', { class: 'ghost', title: `${ago(L.ts)}更新，點一下重新查`, 'aria-label': '重新查額度', onclick: () => act(() => post('/api/limits', {})) }, '↻')),
+    ...L.items.map((x) => h('div', { class: x.left < 15 ? 'low' : x.left < 40 ? 'mid' : '' }, h('div', { class: 'lr' }, h('span', {}, x.label, ' ', h('b', {}, x.left + '%')), h('span', {}, until(x.resets))), h('div', { class: 'bar' }, h('i', { style: `width:${x.left}%` })))), L.note ? h('span', {}, L.note) : '', L.extra ? h('span', {}, L.extra) : '');
 }
+function until(t) { // 距離重置還有多久
+  const m = Math.round((new Date(t) - Date.now()) / 60000); if (!t || !(m > 0)) return '';
+  return (m < 60 ? m + ' 分鐘' : m < 1440 ? Math.floor(m / 60) + ' 小時' : Math.floor(m / 1440) + ' 天') + '後重置';
+}
+// 搜尋對話內容：停下打字才查
+let found = { q: '', list: [], busy: false }, findT = 0;
+function deepFind() {
+  clearTimeout(findT); const q = $('q').value.trim().toLowerCase(); found = { q: '', list: [], busy: q.length > 1 }; drawSide(); if (q.length < 2) return;
+  findT = setTimeout(async () => { let list = []; try { list = await (await fetch('/api/search?q=' + encodeURIComponent(q))).json(); } catch { /* 斷線 */ } if ($('q').value.trim().toLowerCase() === q) { found = { q, list, busy: false }; drawSide(); } }, 350);
+}
+// 對話的更多操作（標題列 ⋯，或在左邊清單按右鍵）
+function more(s, x, y) {
+  document.querySelectorAll('.pop').forEach((p) => p.remove());
+  const it = (t, fn, cls) => h('button', { class: cls, onclick: () => { p.remove(); fn(); } }, t), lab = (b) => act(async () => { await post('/api/label', { sid: s.sid, ...b }); load(); });
+  const p = h('div', { class: 'pop' }, it(s.pin ? '取消釘選' : '釘選在最上面', () => lab({ pin: !s.pin })), it('改名…', async () => { const t = await confirmBox('對話名稱（清空就用回原本的）', '改名', s.title); if (t !== false) lab({ title: t }); }),
+    s.gone ? null : it('開啟專案資料夾', () => act(() => post('/api/open', { sid: s.sid }))), it('複製「回終端機接續」的指令', () => copy(`cd "${s.cwd}"; claude --resume ${s.sid}`)),
+    it('刪除…', async () => { if (await confirmBox(`要刪除「${clip(s.title, 40)}」嗎？會移到資源回收筒，終端機也會看不到這段對話。`, '刪除')) act(async () => { await post('/api/delete', { sid: s.sid }); if (sel === s.sid) select(''); toast('已移到資源回收筒'); load(); }); }, 'danger'));
+  document.body.append(p); p.style.left = Math.max(6, Math.min(x, innerWidth - p.offsetWidth - 6)) + 'px'; p.style.top = Math.max(6, Math.min(y, innerHeight - p.offsetHeight - 6)) + 'px'; p.firstChild.focus();
+}
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.pop')) document.querySelectorAll('.pop').forEach((p) => p.remove()); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.pop').forEach((p) => p.remove()); if (e.altKey && e.code === 'KeyN') { e.preventDefault(); $('new').click(); } });
+const kilo = (n) => (n >= 1e6 ? +(n / 1e6).toFixed(1) + 'M' : Math.round(n / 1000) + 'K');
+async function compact() { if (busy(cur())) return toast('等它做完再壓縮'); if (await confirmBox('把前面的對話整理成摘要，之後每次回覆會比較省額度，但細節可能會少一些。整理本身會用一點額度。', '壓縮對話')) act(async () => { await post('/api/send', { sid: sel, text: '/compact' }); load(); }); }
 const busy = (s) => !!(s && (s.status === 'working' || s.status === 'waiting'));
 function drawHead() {
-  const s = cur(), p = s || fresh, sig = JSON.stringify([sel, s && [s.title, s.cwd, s.mode, s.model, s.modelUsed, s.elsewhere, s.gone], fresh.mode, fresh.model, state.models]);
+  const s = cur(), p = s || fresh, sig = JSON.stringify([sel, s && [s.title, s.cwd, s.mode, s.model, s.modelUsed, s.elsewhere, s.gone], fresh.mode, fresh.model, state.models, s && chat && [chat.ctx, chat.win]]);
   if ($('head')._s === sig) return; $('head')._s = sig;
   const set = (k, v) => { if (!s) { fresh[k] = v; if (k === 'mode') localStorage.setItem('mode', v); return drawHead(); } act(async () => { await post('/api/pref', { sid: s.sid, [k]: v }); }).then(load); };
   const opt = (x, v) => h('option', { value: x.id, selected: x.id === v }, x.label);
   const opts = (list, v) => { const old = list.filter((x) => x.latest === false); return [...list.filter((x) => x.latest !== false).map((x) => opt(x, v)), v && !list.some((x) => x.id === v) ? opt({ id: v, label: v }, v) : null, old.length ? h('optgroup', { label: '指定版本' }, old.map((x) => opt(x, v))) : null]; };
   const pick = (label, list, v, k) => h('select', { 'aria-label': label, title: label, onchange: (e) => set(k, e.target.value) }, opts(list, v));
-  $('head').replaceChildren(h('div', { class: 'ti' }, h('b', {}, s ? s.title : '新對話'), s ? h('small', { title: s.cwd }, s.cwd + (s.modelUsed ? '・' + s.modelUsed : '') + (s.gone ? '・資料夾已不在，只能看紀錄' : s.elsewhere ? '・正開在終端機' : '')) : ''), pick('授權', state.modes, p.mode, 'mode'), pick('模型', state.models, p.model, 'model'));
+  $('head').replaceChildren(h('div', { class: 'ti' }, h('b', {}, s ? s.title : '新對話'), s ? h('small', { title: s.cwd }, s.cwd + (s.modelUsed ? '・' + s.modelUsed : '') + (s.gone ? '・資料夾已不在，只能看紀錄' : s.elsewhere ? '・正開在終端機' : '')) : ''), s && !s.gone && chat && chat.ctx >= 1000 ? h('button', { class: 'ctx' + (chat.ctx > 200000 || (chat.win && chat.ctx / chat.win > 0.7) ? ' hot' : ''), title: `這段對話目前的長度：${chat.ctx.toLocaleString()} token${chat.win ? `，上限 ${kilo(chat.win)}` : ''}。越長，每次回覆用的額度越多。點一下可以壓縮`, onclick: compact }, `長度 ${kilo(chat.ctx)}${chat.win ? `（${Math.round(chat.ctx / chat.win * 100)}%）` : ''}`) : '', pick('授權', state.modes, p.mode, 'mode'), pick('模型', state.models, p.model, 'model'), s ? h('button', { class: 'ghost', title: '更多操作', 'aria-label': '更多操作', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); more(cur(), r.right - 210, r.bottom + 4); } }, '⋯') : '');
 }
 function drawFoot() {
   const s = cur(), ta = $('ta'), d = draft(), b = busy(s), empty = !ta.value.trim() && !d.imgs.length && !d.files.length, stop = b && empty;
@@ -201,6 +232,7 @@ let sending = false;
 async function submit(force) {
   const ta = $('ta'), from = sel, d = draft(), s = cur(), text = ta.value.trim(); if (sending || (s && s.gone) || (!text && !d.imgs.length && !d.files.length)) return;
   if (!from && !fresh.cwd) return toast('請先選一個專案資料夾');
+  closeMenu(); if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); // 做完或等批准時，視窗不在前面才跳通知
   sending = true; const body = { text, images: d.imgs, files: d.files, force }; if (from) body.sid = from; else Object.assign(body, { cwd: fresh.cwd, mode: fresh.mode, model: fresh.model });
   ta.value = ''; grow(); atEnd = true; drafts.set(from, { text: '', imgs: [], files: [] }); chips();
   try { const r = await post('/api/send', body); if (!from) { localStorage.setItem('cwd', fresh.cwd); await load(); if (sel === '') select(r.sid); } else load(); }
@@ -210,9 +242,49 @@ async function submit(force) {
     toast(e.message);
   } finally { sending = false; }
 }
-$('ta').addEventListener('input', () => { grow(); drawFoot(); });
+// ---------- / 指令、@ 檔案 ----------
+const menu = { items: [], i: 0, s: 0, n: 0 }; const cmdCache = new Map();
+const LOCAL = [{ name: 'clear', desc: '開新對話（同一個專案）', run: () => $('new').click() }, { name: 'compact', desc: '壓縮對話：前面的內容整理成摘要，比較省額度', run: () => sel && compact() }];
+const closeMenu = () => { menu.n++; menu.items = []; $('menu').hidden = true; };
+async function openMenu() {
+  const ta = $('ta'), pos = ta.selectionStart, left = ta.value.slice(0, pos), n = ++menu.n; let m, items = [];
+  try {
+    if ((m = /^\/([\w:-]*)$/.exec(left))) {
+      if (!cmdCache.has(sel)) { const l = await (await fetch('/api/commands?sid=' + encodeURIComponent(sel))).json(); if (l.length) cmdCache.set(sel, l); }
+      const q = m[1].toLowerCase(), all = [...LOCAL, ...(cmdCache.get(sel) || []).filter((c) => !LOCAL.some((x) => x.name === c.name))];
+      items = all.filter((c) => c.name.toLowerCase().includes(q)).sort((a, b) => b.name.toLowerCase().startsWith(q) - a.name.toLowerCase().startsWith(q)).slice(0, 40).map((c) => ({ t: '/' + c.name, d: c.desc + (c.hint ? '　' + c.hint : ''), put: '/' + c.name + ' ', run: c.run }));
+    } else if ((m = /(^|\s)@([^\s@]*)$/.exec(left))) {
+      const cwd = cur() ? cur().cwd : fresh.cwd, r = await fetch(`/api/files?cwd=${encodeURIComponent(cwd)}&q=${encodeURIComponent(m[2])}`); if (r.ok) items = (await r.json()).map((f) => ({ t: base(f), d: f, put: '@' + (/\s/.test(f) ? `"${f}"` : f) + ' ' }));
+      m = [m[0].slice(m[1].length)];
+    }
+  } catch { items = []; }
+  if (n !== menu.n) return; // 已經又打了別的字
+  if (!items.length) return closeMenu();
+  menu.items = items; menu.i = 0; menu.s = pos - m[0].length; menu.e = pos; $('menu').hidden = false;
+  $('menu').replaceChildren(...items.map((x, i) => h('button', { role: 'option', tabindex: -1, onpointerdown: (e) => { e.preventDefault(); menu.i = i; pickMenu(); } }, h('b', {}, x.t), h('span', {}, x.d)))); markMenu();
+}
+function markMenu() { [...$('menu').children].forEach((b, i) => { b.classList.toggle('on', i === menu.i); b.setAttribute('aria-selected', i === menu.i); if (i === menu.i) b.scrollIntoView({ block: 'nearest' }); }); }
+function pickMenu() { const x = menu.items[menu.i], ta = $('ta'), { s, e } = menu; closeMenu(); ta.focus(); ta.setSelectionRange(s, e); if (x.run) { document.execCommand('delete'); x.run(); } else document.execCommand('insertText', false, x.put); }
+function menuKey(e) {
+  if (!menu.items.length) return false; const n = menu.items.length;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { menu.i = (menu.i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; markMenu(); }
+  else if ((e.key === 'Enter' && !e.shiftKey) || (e.key === 'Tab' && !e.shiftKey)) { const x = menu.items[menu.i]; if (e.key === 'Enter' && $('ta').value.trim() === x.t && !x.run) { closeMenu(); return false; } pickMenu(); } // 已經打完整個指令：直接送出
+  else if (e.key === 'Escape') closeMenu(); else return false;
+  e.preventDefault(); return true;
+}
+// ↑ ↓：叫回之前說過的話（輸入框是空的，或正在翻的時候）
+const hist = { i: 0, text: null };
+function recall(dir) {
+  const ta = $('ta'), said = [...new Set(((chat && chat.msgs) || []).filter((m) => m.r === 'u').map((m) => m.t.replace(/\n*［附(圖|檔) [\s\S]*$/, '').trim()).filter(Boolean).reverse())];
+  if (ta.value !== '' && ta.value !== hist.text) return false; if (ta.value === '') hist.i = 0;
+  const i = hist.i + dir; if (i < 0 || i > said.length || (!said.length)) return false;
+  hist.i = i; hist.text = i ? (isLong(said[i - 1]) ? fold(said[i - 1]) : said[i - 1]) : ''; ta.value = hist.text; ta.setSelectionRange(ta.value.length, ta.value.length); grow(); drawFoot(); return true;
+}
+$('ta').addEventListener('blur', () => setTimeout(closeMenu, 100));
+$('ta').addEventListener('input', () => { grow(); drawFoot(); openMenu(); });
 $('ta').addEventListener('keydown', (e) => {
-  const ta = e.target, s = cur(); if (e.isComposing) return;
+  const ta = e.target, s = cur(); if (e.isComposing || menuKey(e)) return;
+  if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && !e.altKey && recall(e.key === 'ArrowUp' ? 1 : -1)) return e.preventDefault();
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
   else if (e.key === 'Escape' && busy(s)) { e.preventDefault(); stop(); }
   else if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); const m = $('head').querySelector('select'), n = (m.selectedIndex + 1) % m.options.length; m.selectedIndex = n; m.dispatchEvent(new Event('change')); }
@@ -224,7 +296,7 @@ $('main').addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].in
 $('main').addEventListener('dragleave', (e) => { if (!$('main').contains(e.relatedTarget)) $('main').classList.remove('drop'); });
 $('main').addEventListener('drop', (e) => { $('main').classList.remove('drop'); if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } });
 $('new').onclick = () => { const s = cur(); if (s && !s.gone) fresh.cwd = s.cwd; select(''); };
-$('q').oninput = $('folder').onchange = () => drawSide();
+$('q').oninput = deepFind; $('folder').onchange = () => drawSide();
 const light = (on) => { document.documentElement.classList.toggle('light', on); localStorage.setItem('light', on ? '1' : ''); };
 light(localStorage.getItem('light') === null ? matchMedia('(prefers-color-scheme: light)').matches : !!localStorage.getItem('light')); $('theme').onclick = () => light(!document.documentElement.classList.contains('light'));
 $('quit').onclick = async () => { const n = state ? state.sessions.filter(busy).length : 0; if (!(await confirmBox(n ? `還有 ${n} 段對話在執行，結束會中斷它們。` : '要結束 Claude Chat 嗎？之後再執行 start.cmd 就能打開。', '結束程式'))) return; act(async () => { await post('/api/quit', { force: true }); es.close(); document.body.replaceChildren(h('div', { class: 'empty' }, '已結束，可以關掉這個視窗。')); }); };
@@ -240,7 +312,11 @@ es.onmessage = (ev) => {
   if (e.t === 'state') load();
   else if (e.t === 'delta') { if (e.sid === sel && chat) { chat.partial += e.text; drawPartial(); } }
   else if (e.t === 'msg') { if (e.sid === sel) fetchChat(); }
-  else if (e.t === 'note' && (e.sid !== sel || document.hidden)) { unread.add(e.sid); const s = state && state.sessions.find((x) => x.sid === e.sid); if (e.sid !== sel) toast(`${s ? clip(s.title, 20) : '對話'}：${e.text}`); draw(); }
+  else if (e.t === 'note' && (e.sid !== sel || !document.hasFocus())) {
+    unread.add(e.sid); const s = state && state.sessions.find((x) => x.sid === e.sid);
+    if (!document.hasFocus() && 'Notification' in window && Notification.permission === 'granted') { const n = new Notification(s ? clip(s.title, 40) : 'Claude Chat', { body: e.text, tag: e.sid, icon: 'icon.svg' }); n.onclick = () => { window.focus(); select(e.sid); n.close(); }; }
+    if (e.sid !== sel) toast(`${s ? clip(s.title, 20) : '對話'}：${e.text}`); draw(); }
 };
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { unread.delete(sel); load(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+addEventListener('focus', () => { if (unread.delete(sel)) draw(); });
 setInterval(() => { if (!document.hidden) load(); }, 15000); // 終端機那邊的新對話
