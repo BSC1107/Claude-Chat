@@ -10,7 +10,7 @@ let state = null, sel = localStorage.getItem('sel') || '', chat = null, limitN =
 const drafts = new Map(), unread = new Set(), openSteps = new Set();
 const draft = (k = sel) => { if (!drafts.has(k)) drafts.set(k, { text: '', imgs: [], files: [] }); return drafts.get(k); };
 const cur = () => state && state.sessions.find((s) => s.sid === sel);
-const fresh = { cwd: localStorage.getItem('cwd') || '', mode: localStorage.getItem('mode') || 'default', model: '' }; // 新對話的設定
+const fresh = { cwd: localStorage.getItem('cwd') || '', mode: localStorage.getItem('newMode') || 'auto', model: 'opus' }; // 新對話的設定
 const base = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || p;
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s);
 function toast(t) { $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('show'), 4200); }
@@ -197,7 +197,7 @@ const busy = (s) => !!(s && (s.status === 'working' || s.status === 'waiting'));
 function drawHead() {
   const s = cur(), p = s || fresh, sig = JSON.stringify([sel, s && [s.title, s.cwd, s.mode, s.model, s.modelUsed, s.elsewhere, s.gone], fresh.mode, fresh.model, state.models, s && chat && [chat.ctx, chat.win]]);
   if ($('head')._s === sig) return; $('head')._s = sig;
-  const set = (k, v) => { if (!s) { fresh[k] = v; if (k === 'mode') localStorage.setItem('mode', v); return drawHead(); } act(async () => { await post('/api/pref', { sid: s.sid, [k]: v }); }).then(load); };
+  const set = (k, v) => { if (!s) { fresh[k] = v; if (k === 'mode') localStorage.setItem('newMode', v); return drawHead(); } act(async () => { await post('/api/pref', { sid: s.sid, [k]: v }); }).then(load); };
   const opt = (x, v) => h('option', { value: x.id, selected: x.id === v }, x.label);
   const opts = (list, v) => { const old = list.filter((x) => x.latest === false); return [...list.filter((x) => x.latest !== false).map((x) => opt(x, v)), v && !list.some((x) => x.id === v) ? opt({ id: v, label: v }, v) : null, old.length ? h('optgroup', { label: '指定版本' }, old.map((x) => opt(x, v))) : null]; };
   const pick = (label, list, v, k) => h('select', { 'aria-label': label, title: label, onchange: (e) => set(k, e.target.value) }, opts(list, v));

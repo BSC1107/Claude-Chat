@@ -21,15 +21,15 @@ const IDLE_MS = 5 * 60000; // 閒置多久讓背後的 Claude 程序休息（省
 const BUILD = (() => { // 啟動當下的程式內容：再點一次 start.cmd 時，用來分辨正在跑的是不是舊版
   const h = crypto.createHash('sha1'); for (const d of ['.', 'lib', 'runtime']) for (const f of fs.readdirSync(path.join(__dirname, d)).filter((x) => /^(package-lock\.json|.*\.js)$/.test(x)).sort()) h.update(d + '/' + f + '\n' + fs.readFileSync(path.join(__dirname, d, f), 'utf8').replace(/\r/g, '')); return h.digest('hex').slice(0, 12);
 })();
-const FOLLOW = { id: '', label: '跟隨帳號設定', latest: true };
-let MODELS = [FOLLOW, ...['Opus', 'Sonnet', 'Haiku'].map((x) => ({ id: x.toLowerCase(), label: x + '（最新版）', latest: true }))]; // 還沒查到帳號的清單前先用這份
+const DEFAULT_MODE = 'auto', DEFAULT_MODEL = 'opus'; // 沒選過時的授權和模型；opus 是最新版 Opus（目前 5.6）。public/app.js 的新對話預設要一致
+let MODELS = ['Opus', 'Sonnet', 'Haiku'].map((x) => ({ id: x.toLowerCase(), label: x + '（最新版）', latest: true })); // 還沒查到帳號的清單前先用這份
 const MODES = [{ id: 'default', label: '先問我' }, { id: 'acceptEdits', label: '自動改檔' }, { id: 'plan', label: '只規劃' }, { id: 'auto', label: '自動' }];
 
 // ---------- 設定 ----------
 let config = { sessions: {}, folders: [] };
 try { config = { ...config, ...JSON.parse(fs.readFileSync(CONFIG, 'utf8')) }; } catch (err) { if (err.code !== 'ENOENT') console.error('設定檔讀不到，先用預設值：' + err.message); }
 function saveConfig() { fs.mkdirSync(DATA, { recursive: true }); const tmp = CONFIG + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(config, null, 2)); fs.renameSync(tmp, CONFIG); }
-const prefOf = (sid) => ({ mode: 'default', model: '', ...(config.sessions[sid] || {}) });
+const prefOf = (sid) => { const p = { mode: DEFAULT_MODE, ...(config.sessions[sid] || {}) }; p.model = p.model || DEFAULT_MODEL; return p; };
 // 批准後 Claude 換了授權模式（計畫核准、以後同類不用問）：畫面和下次接續都要跟著換
 function keepMode(sid, mode) { if (!MODES.some((m) => m.id === mode)) return; config.sessions[sid] = { ...prefOf(sid), mode }; saveConfig(); }
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
@@ -145,7 +145,7 @@ let modelsAt = 0, commands = [];
 async function refreshModels() {
   if (Date.now() - modelsAt < 24 * 3600000) return;
   modelsAt = Date.now();
-  try { fs.mkdirSync(DATA, { recursive: true }); const l = await claude.catalog(DATA); commands = l.commands || []; if (l.models.length) { MODELS = [FOLLOW, ...l.models]; emit({ t: 'state' }); } }
+  try { fs.mkdirSync(DATA, { recursive: true }); const l = await claude.catalog(DATA); commands = l.commands || []; if (l.models.length) { MODELS = l.models; emit({ t: 'state' }); } }
   catch (err) { modelsAt = Date.now() - 24 * 3600000 + 5 * 60000; console.error('查不到模型清單，5 分鐘後再試：' + err.message); }
 }
 
@@ -238,7 +238,7 @@ async function route(req, res) {
     if (!a) {
       if (b.cwd) { // 新對話
         cwd = path.resolve(String(b.cwd).trim().replace(/^"|"$/g, '')); if (!path.isAbsolute(String(b.cwd).trim().replace(/^"|"$/g, '')) || !isDir(cwd)) return send(res, 400, { error: '找不到這個資料夾' });
-        id = crypto.randomUUID(); config.sessions[id] = { mode: MODES.some((m) => m.id === b.mode) ? b.mode : 'default', model: MODELS.some((m) => m.id === b.model) ? b.model : '' };
+        id = crypto.randomUUID(); config.sessions[id] = { mode: MODES.some((m) => m.id === b.mode) ? b.mode : DEFAULT_MODE, model: MODELS.some((m) => m.id === b.model) ? b.model : DEFAULT_MODEL };
         if (!config.folders.includes(cwd)) config.folders.push(cwd); saveConfig();
       } else {
         item = await find(sid); if (!item) return send(res, 404, { error: '找不到這段對話' });
