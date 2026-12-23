@@ -326,3 +326,4 @@ es.onmessage = (ev) => {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 addEventListener('focus', () => { if (unread.delete(sel)) draw(); });
 setInterval(() => { if (!document.hidden) load(); }, 15000); // 終端機那邊的新對話
+if (location.hash === '#update') { history.replaceState(null, '', '/'); toast('有新版：還有對話在執行，先不更換。做完後再點一次 start.cmd'); }

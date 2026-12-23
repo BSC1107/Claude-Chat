@@ -18,6 +18,9 @@ const DATA = path.resolve(__dirname, process.env.CHAT_DATA || '.data'), CONFIG =
 const NO_OPEN = process.argv.includes('--no-open') || !!process.env.CHAT_NO_OPEN;
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]), ORIGINS = new Set([...HOSTS].map((h) => 'http://' + h));
 const IDLE_MS = 5 * 60000; // 閒置多久讓背後的 Claude 程序休息（省記憶體；下次送訊息自動接回）
+const BUILD = (() => { // 啟動當下的程式內容：再點一次 start.cmd 時，用來分辨正在跑的是不是舊版
+  const h = crypto.createHash('sha1'); for (const d of ['.', 'lib', 'runtime']) for (const f of fs.readdirSync(path.join(__dirname, d)).filter((x) => /^(package-lock\.json|.*\.js)$/.test(x)).sort()) h.update(d + '/' + f + '\n' + fs.readFileSync(path.join(__dirname, d, f), 'utf8').replace(/\r/g, '')); return h.digest('hex').slice(0, 12);
+})();
 const FOLLOW = { id: '', label: '跟隨帳號設定', latest: true };
 let MODELS = [FOLLOW, ...['Opus', 'Sonnet', 'Haiku'].map((x) => ({ id: x.toLowerCase(), label: x + '（最新版）', latest: true }))]; // 還沒查到帳號的清單前先用這份
 const MODES = [{ id: 'default', label: '先問我' }, { id: 'acceptEdits', label: '自動改檔' }, { id: 'plan', label: '只規劃' }, { id: 'auto', label: '自動' }];
@@ -150,7 +153,7 @@ async function state() {
   const view = (x) => { const a = agents.get(x.sid), p = prefOf(x.sid); return { sid: x.sid, title: p.title || x.title, pin: !!p.pin, cwd: x.cwd, ts: a ? Math.max(a.at, x.ts || 0) : x.ts, mode: p.mode, model: p.model, elsewhere: out.has(x.sid), gone: !isDir(x.cwd), status: a ? a.status : 'off', activity: a ? a.activity : '', todos: a ? a.todos : null, modelUsed: a ? a.modelUsed : '' }; };
   const fresh = [...agents.values()].filter((a) => !have.has(a.sid)).map((a) => ({ sid: a.sid, title: a.title || '新對話', cwd: a.cwd, ts: a.at })); // 剛開、還沒寫進紀錄檔的
   const folders = [...new Set([...items.map((x) => x.cwd), ...config.folders])].filter((p) => !/[\\/]\.claude[\\/]worktrees[\\/]/.test(p) && isDir(p));
-  return { sessions: [...fresh, ...items].map(view).sort((a, b) => b.ts - a.ts), folders, models: MODELS, modes: MODES, limits,
+  return { sessions: [...fresh, ...items].map(view).sort((a, b) => b.ts - a.ts), folders, models: MODELS, modes: MODES, limits, build: BUILD,
     decisions: [...decisions.values()].map(({ id, sid, tool, risk, canAlways, kind, summary, detail, diff, questions }) => ({ id, sid, tool, risk, canAlways, kind, summary, detail, diff, questions })) };
 }
 const find = async (sid) => (await S.list()).find((x) => x.sid === sid);
@@ -285,12 +288,33 @@ async function route(req, res) {
 }
 
 // ---------- 啟動 ----------
-function openWindow() {
-  const e = process.env, u = `http://${HOST}:${PORT}/`;
+function openWindow(hash = '') {
+  const e = process.env, u = `http://${HOST}:${PORT}/${hash}`;
   const exe = [[e['ProgramFiles(x86)'], 'Microsoft/Edge/Application/msedge.exe'], [e.ProgramFiles, 'Microsoft/Edge/Application/msedge.exe'], [e.ProgramFiles, 'Google/Chrome/Application/chrome.exe'], [e.LOCALAPPDATA, 'Google/Chrome/Application/chrome.exe']].filter(([r]) => r).map(([r, p]) => path.join(r, p)).find((p) => fs.existsSync(p));
   const [cmd, args] = exe ? [exe, [`--app=${u}`, '--window-size=1200,860']] : process.platform === 'win32' ? ['cmd.exe', ['/c', 'start', '', u]] : [process.platform === 'darwin' ? 'open' : 'xdg-open', [u]];
   try { const p = spawn(cmd, args, { detached: true, stdio: 'ignore' }); p.on('error', () => {}); p.unref(); } catch { /* 可以自己開網址 */ }
 }
 const server = http.createServer((req, res) => { route(req, res).catch((err) => { console.error(err); if (!res.headersSent) send(res, err.code >= 400 && err.code < 600 ? err.code : 500, { error: err.message }); }); });
-server.on('error', (err) => { if (err.code === 'EADDRINUSE') { if (!NO_OPEN) openWindow(); setTimeout(() => process.exit(0), 500); } else { console.error(err); process.exit(1); } }); // 已經在執行：只開視窗
-server.listen(PORT, HOST, () => { console.log(`Claude Chat：http://${HOST}:${PORT}/`); if (!NO_OPEN) openWindow(); });
+// 問正在跑的那一個（只連自己這台電腦）
+const askRunning = (method, p) => new Promise((ok, no) => {
+  const r = http.request({ host: HOST, port: PORT, path: p, method, timeout: 10000, headers: { Origin: `http://${HOST}:${PORT}`, 'Content-Type': 'application/json' } }, (res) => { let d = ''; res.setEncoding('utf8'); res.on('data', (c) => { d += c; }); res.on('end', () => { try { ok({ code: res.statusCode, body: JSON.parse(d) }); } catch (err) { no(err); } }); });
+  r.on('timeout', () => r.destroy(new Error('timeout'))); r.on('error', no); r.end(method === 'POST' ? '{}' : undefined);
+});
+// 已經有一個在跑：一樣的版本只開視窗；舊版而且沒有對話在執行就請它關掉、換這一個；有對話在執行就不打斷
+async function takeOver() {
+  let hash = '';
+  try {
+    const { body: s } = await askRunning('GET', '/api/state');
+    if (!Array.isArray(s.sessions) || !Array.isArray(s.modes)) throw new Error(`埠 ${PORT} 被別的程式佔用`);
+    if (s.build !== BUILD) { if ((await askRunning('POST', '/api/quit')).code === 200) return true; hash = '#update'; }
+  } catch (err) { console.error(err.message); }
+  if (!NO_OPEN) openWindow(hash);
+  setTimeout(() => process.exit(0), 500); return false;
+}
+let retry = 0; // 舊的關掉後，等它放開連接埠
+server.on('error', async (err) => {
+  if (err.code !== 'EADDRINUSE' || retry > 40) { console.error(err); process.exit(1); }
+  if (retry || await takeOver()) { retry++; setTimeout(() => server.listen(PORT, HOST), 250); }
+});
+server.on('listening', () => { console.log(`Claude Chat：http://${HOST}:${PORT}/`); if (!NO_OPEN) openWindow(); });
+server.listen(PORT, HOST);
