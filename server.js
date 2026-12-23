@@ -17,7 +17,8 @@ const DATA = path.resolve(__dirname, process.env.CHAT_DATA || '.data'), CONFIG =
 const NO_OPEN = process.argv.includes('--no-open') || !!process.env.CHAT_NO_OPEN;
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]), ORIGINS = new Set([...HOSTS].map((h) => 'http://' + h));
 const IDLE_MS = 5 * 60000; // 閒置多久讓背後的 Claude 程序休息（省記憶體；下次送訊息自動接回）
-const MODELS = [{ id: '', label: '跟隨帳號設定' }, { id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }];
+const FOLLOW = { id: '', label: '跟隨帳號設定', latest: true };
+let MODELS = [FOLLOW, ...['Opus', 'Sonnet', 'Haiku'].map((x) => ({ id: x.toLowerCase(), label: x + '（最新版）', latest: true }))]; // 還沒查到帳號的清單前先用這份
 const MODES = [{ id: 'default', label: '先問我' }, { id: 'acceptEdits', label: '自動改檔' }, { id: 'plan', label: '只規劃' }, { id: 'auto', label: '自動' }];
 
 // ---------- 設定 ----------
@@ -128,6 +129,15 @@ async function refreshLimits() {
 }
 setInterval(refreshLimits, 60000).unref();
 
+// ---------- 可以選的模型（開畫面時查一次，之後每天更新） ----------
+let modelsAt = 0;
+async function refreshModels() {
+  if (Date.now() - modelsAt < 24 * 3600000) return;
+  modelsAt = Date.now();
+  try { fs.mkdirSync(DATA, { recursive: true }); const l = await claude.models(DATA); if (l.length) { MODELS = [FOLLOW, ...l]; emit({ t: 'state' }); } }
+  catch (err) { modelsAt = Date.now() - 24 * 3600000 + 5 * 60000; console.error('查不到模型清單，5 分鐘後再試：' + err.message); }
+}
+
 // ---------- 畫面資料 ----------
 async function state() {
   const items = await S.list(), mine = new Set([...agents.keys(), ...starting.keys()]), out = await S.openElsewhere(mine), have = new Set(items.map((x) => x.sid));
@@ -173,7 +183,7 @@ async function route(req, res) {
     if (P === '/api/events') {
       if (req.headers['sec-fetch-site'] === 'cross-site') return send(res, 403, { error: 'forbidden' });
       res.writeHead(200, { ...SAFE, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write(': ok\n\n');
-      clients.add(res); req.on('close', () => clients.delete(res)); refreshLimits(); return;
+      clients.add(res); req.on('close', () => clients.delete(res)); refreshLimits(); refreshModels(); return;
     }
     const f = path.join(PUBLIC, P === '/' ? 'index.html' : path.normalize(decodeURIComponent(P))), rel = path.relative(PUBLIC, f);
     if (rel.startsWith('..') || path.isAbsolute(rel) || !TYPES[path.extname(f)]) return send(res, 404, { error: 'not found' });

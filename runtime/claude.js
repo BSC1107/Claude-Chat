@@ -162,6 +162,18 @@ async function rateLimits(cwd) {
   } finally { wake(); try { q.close(); } catch { /* 已關 */ } }
 }
 
+// 這個帳號可以選的模型（不送訊息、不花額度）。latest：true 是「最新版」別名，false 是指定的舊版本
+async function models(cwd) {
+  const sdk = await loadSdk();
+  let wake; const idle = new Promise((r) => { wake = r; });
+  const q = sdk.query({ prompt: { [Symbol.asyncIterator]() { return { next: () => idle.then(() => ({ done: true, value: undefined })) }; } }, options: { cwd, tools: [], settingSources: [] } });
+  (async () => { try { for await (const m of q) void m; } catch { /* 查完就關 */ } })();
+  try {
+    const list = await Promise.race([q.supportedModels(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 30000))]);
+    return list.filter((m) => m && m.value && m.value !== 'default').map((m) => ({ id: m.value, label: m.displayName || m.value, latest: !m.overflow }));
+  } finally { wake(); try { q.close(); } catch { /* 已關 */ } }
+}
+
 // 健康檢查：SDK 裝了沒、版本、載不載得起來、這台電腦有沒有登入（看登入檔或環境變數，不送任何請求、不花用量）
 async function health() {
   const out = { id: ID, name: 'Claude Code', ok: false, version: '', login: false, detail: '' };
@@ -174,4 +186,4 @@ async function health() {
   return out;
 }
 
-module.exports = { health, preToolHook, id: ID, capabilities: CAPABILITIES, permissionModes: PERMISSION_MODES, start, normalize, rateLimits, makeInbox };
+module.exports = { health, preToolHook, id: ID, capabilities: CAPABILITIES, permissionModes: PERMISSION_MODES, start, normalize, rateLimits, models, makeInbox };

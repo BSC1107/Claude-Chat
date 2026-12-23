@@ -157,10 +157,12 @@ function drawSide() {
 }
 const busy = (s) => !!(s && (s.status === 'working' || s.status === 'waiting'));
 function drawHead() {
-  const s = cur(), p = s || fresh, sig = JSON.stringify([sel, s && [s.title, s.cwd, s.mode, s.model, s.modelUsed, s.elsewhere, s.gone], fresh.mode, fresh.model]);
+  const s = cur(), p = s || fresh, sig = JSON.stringify([sel, s && [s.title, s.cwd, s.mode, s.model, s.modelUsed, s.elsewhere, s.gone], fresh.mode, fresh.model, state.models]);
   if ($('head')._s === sig) return; $('head')._s = sig;
   const set = (k, v) => { if (!s) { fresh[k] = v; if (k === 'mode') localStorage.setItem('mode', v); return drawHead(); } act(async () => { await post('/api/pref', { sid: s.sid, [k]: v }); }).then(load); };
-  const pick = (label, list, v, k) => h('select', { 'aria-label': label, title: label, onchange: (e) => set(k, e.target.value) }, list.map((x) => h('option', { value: x.id, selected: x.id === v }, x.label)));
+  const opt = (x, v) => h('option', { value: x.id, selected: x.id === v }, x.label);
+  const opts = (list, v) => { const old = list.filter((x) => x.latest === false); return [...list.filter((x) => x.latest !== false).map((x) => opt(x, v)), v && !list.some((x) => x.id === v) ? opt({ id: v, label: v }, v) : null, old.length ? h('optgroup', { label: '指定版本' }, old.map((x) => opt(x, v))) : null]; };
+  const pick = (label, list, v, k) => h('select', { 'aria-label': label, title: label, onchange: (e) => set(k, e.target.value) }, opts(list, v));
   $('head').replaceChildren(h('div', { class: 'ti' }, h('b', {}, s ? s.title : '新對話'), s ? h('small', { title: s.cwd }, s.cwd + (s.modelUsed ? '・' + s.modelUsed : '') + (s.gone ? '・資料夾已不在，只能看紀錄' : s.elsewhere ? '・正開在終端機' : '')) : ''), pick('授權', state.modes, p.mode, 'mode'), pick('模型', state.models, p.model, 'model'));
 }
 function drawFoot() {
