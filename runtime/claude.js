@@ -1,0 +1,177 @@
+'use strict';
+// Claude Code 的 Provider Adapter：整個專案只有這個檔案直接使用 Claude Agent SDK。
+// server.js 透過 start() 拿到一個 run，送訊息、讀正規化事件、取消、換模型、換授權都經過它。
+// SDK 介面依 @anthropic-ai/claude-agent-sdk 0.3.341 的 sdk.d.ts（2026-12-15 查證）；0.3.355 於 2026-12-22 在第二實例實測可用。
+
+const ID = 'claude-code';
+
+// 能力表：其他 provider 不支援的能力要誠實標 false，server 依此決定能不能用
+const CAPABILITIES = Object.freeze({
+  streaming: true, // 文字邊產生邊送
+  nativeResume: true, // 可用 session id 接續原本的對話
+  interactiveApproval: true, // 動作前可以停下來等使用者批准（canUseTool）
+  cancellation: true, // 可以叫停進行中的工作
+  workspaceWrite: true,
+  structuredOutput: true,
+  usageReporting: true, // 每輪回報 token 用量；成本是估算值
+  toolEvents: true,
+  modelSelection: true,
+  liveModelSwitch: true, // 工作中換模型
+  livePermissionSwitch: true, // 工作中換授權模式
+  customTools: true,
+  rateLimits: true, // 方案剩餘額度（SDK 標為實驗性）
+  preToolPolicy: true, // 工具執行前由平台決定擋不擋（PreToolUse hook），授權模式是 acceptEdits／auto 也有效
+});
+const PERMISSION_MODES = ['default', 'acceptEdits', 'plan', 'auto']; // 刻意不含 bypassPermissions、dontAsk
+
+let sdkPromise = null;
+const loadSdk = () => (sdkPromise || (sdkPromise = import('@anthropic-ai/claude-agent-sdk')));
+
+// 可以一邊執行一邊塞新訊息進去的輸入佇列（SDK 的 streaming input）
+function makeInbox() {
+  const items = []; let wake = null; let closed = false;
+  return {
+    push(m) { items.push(m); if (wake) wake(); },
+    close() { closed = true; if (wake) wake(); },
+    async *[Symbol.asyncIterator]() {
+      for (;;) {
+        while (items.length) yield items.shift();
+        if (closed) return;
+        await new Promise((r) => { wake = r; });
+        wake = null;
+      }
+    },
+  };
+}
+
+// SDK 訊息 → 正規化事件（純函式，tests/ 直接測它）
+// 事件：Activity（有動靜）、Thinking、OutputDelta、ModelReported、Text、ToolStarted、ToolFinished、MessageDone、RunCompleted、RunFailed
+// working: true 代表「這個訊息表示他正在工作」
+function normalize(m) {
+  if (!m || typeof m !== 'object') return [];
+  if (m.parent_tool_use_id) return [{ type: 'Activity' }]; // 子代理的內部訊息：只算有動靜，不顯示
+  if (m.type === 'stream_event') {
+    const ev = m.event || {};
+    if (ev.type === 'content_block_start' && ev.content_block && ev.content_block.type === 'thinking') return [{ type: 'Thinking', working: true }];
+    if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') return [{ type: 'OutputDelta', text: ev.delta.text, working: true }];
+    return [{ type: 'Activity', working: true }];
+  }
+  if (m.type === 'assistant') {
+    const out = [];
+    if (m.message && m.message.model) out.push({ type: 'ModelReported', model: m.message.model, working: true });
+    for (const b of (m.message && m.message.content) || []) {
+      if (b.type === 'text' && b.text && b.text.trim()) out.push({ type: 'Text', text: b.text.trim(), working: true });
+      else if (b.type === 'tool_use') out.push({ type: 'ToolStarted', id: b.id || '', name: b.name, input: b.input || {}, working: true });
+    }
+    out.push({ type: 'MessageDone', working: true });
+    return out;
+  }
+  if (m.type === 'user' && m.message && Array.isArray(m.message.content)) { // 工具執行結果
+    const out = [];
+    for (const b of m.message.content) if (b && b.type === 'tool_result') {
+      const text = typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.filter((x) => x && x.type === 'text').map((x) => x.text).join('\n') : '';
+      out.push({ type: 'ToolFinished', id: b.tool_use_id || '', isError: !!b.is_error, output: text.slice(0, 2000) });
+    }
+    return out.length ? out : [{ type: 'Activity' }];
+  }
+  if (m.type === 'result') {
+    const ok = m.subtype === 'success' && !m.is_error;
+    const u = m.usage || {};
+    return [{
+      type: ok ? 'RunCompleted' : 'RunFailed', ok,
+      reason: ok ? '' : String((typeof m.result === 'string' && m.result) || m.subtype || 'error'),
+      usage: { input: u.input_tokens || 0, output: u.output_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0 },
+      costUsd: typeof m.total_cost_usd === 'number' ? m.total_cost_usd : null, // 估算值，不是帳單
+    }];
+  }
+  return [{ type: 'Activity' }];
+}
+
+// 自訂工具：[{ name, description, schema(zod shape), handler(args) → 文字 }] → SDK 的 MCP server
+async function buildCustomTools(spec) {
+  const sdk = await loadSdk();
+  // handler 回傳文字；或 { text, image: { type: 'image/png', data: base64 } }，讓 AI 也看得到圖（例如截圖）
+  const out = (t) => (t && typeof t === 'object' && t.image
+    ? { content: [{ type: 'text', text: String(t.text || '') }, { type: 'image', data: t.image.data, mimeType: t.image.type }] }
+    : { content: [{ type: 'text', text: String(t) }] });
+  const server = sdk.createSdkMcpServer({ name: spec.server, version: '1.0.0',
+    tools: spec.tools.map((t) => sdk.tool(t.name, t.description, t.schema, async (args) => out(await t.handler(args || {})))) });
+  return { mcpServers: { [spec.server]: server }, allowedTools: spec.tools.map((t) => `mcp__${spec.server}__${t.name}`) };
+}
+// 平台的工具政策 → SDK 的 PreToolUse hook。onPreTool(name, input) 回傳 { deny: 理由 } 就擋下、{ ask: 理由 } 就一定請示（授權模式再寬也一樣）；出錯時放行（不因平台錯誤卡住工作）
+function preToolHook(onPreTool) {
+  return async (input) => {
+    let r = null; try { r = await onPreTool(input.tool_name, input.tool_input || {}); } catch { r = null; }
+    if (r && r.deny) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: String(r.deny) } };
+    if (r && r.ask) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: String(r.ask) } };
+    return {};
+  };
+}
+const READONLY_TOOLS = ['Read', 'Grep', 'Glob', 'AskUserQuestion'];
+
+/**
+ * 開始（或接續）一段對話。
+ * o: { sessionId, resume, cwd, permissionMode, model, onApproval(name, input, opts) → Promise<決定>,
+ *      extraDirs[], appendSystemPrompt, customTools: { server, tools[] }, toolPolicy: 'readonly' }
+ * 回傳 run：send / events / cancel / setModel / setPermissionMode / endInput / close
+ */
+async function start(o) {
+  const sdk = await loadSdk();
+  const inbox = makeInbox();
+  const options = {
+    cwd: o.cwd, permissionMode: PERMISSION_MODES.includes(o.permissionMode) ? o.permissionMode : 'default',
+    includePartialMessages: true, stderr: () => {},
+    canUseTool: (name, input, opts) => o.onApproval(name, input, opts || {}),
+  };
+  if (o.resume) options.resume = o.sessionId; else options.sessionId = o.sessionId;
+  if (o.model) options.model = o.model;
+  if (o.extraDirs && o.extraDirs.length) options.additionalDirectories = [...o.extraDirs];
+  if (o.appendSystemPrompt) options.systemPrompt = { type: 'preset', preset: 'claude_code', append: o.appendSystemPrompt };
+  if (o.toolPolicy === 'readonly') options.tools = READONLY_TOOLS;
+  if (o.customTools) Object.assign(options, await buildCustomTools(o.customTools));
+  if (o.onPreTool) options.hooks = { PreToolUse: [{ matcher: o.preToolMatcher || 'Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell', hooks: [preToolHook(o.onPreTool)] }] };
+  const q = sdk.query({ prompt: inbox, options });
+  return {
+    provider: ID,
+    send(text, images) {
+      const imgs = Array.isArray(images) ? images : [];
+      const content = imgs.length ? [{ type: 'text', text }, ...imgs.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.type, data: im.data } }))] : text;
+      inbox.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: o.sessionId, origin: { kind: 'human' } });
+    },
+    async *events() { for await (const m of q) for (const e of normalize(m)) yield e; },
+    cancel: () => q.interrupt(),
+    setModel: (m) => q.setModel(m || undefined),
+    setPermissionMode: (m) => q.setPermissionMode(m),
+    endInput: () => inbox.close(), // 不再送新訊息：手上的做完就結束程序
+    close() { try { q.close(); } catch { /* 已經停了 */ } inbox.close(); },
+  };
+}
+
+// 方案剩餘額度（SDK 實驗性介面；SDK 升級時要重測）。回傳 SDK 原始結果
+async function rateLimits(cwd) {
+  const sdk = await loadSdk();
+  let wake; const idle = new Promise((r) => { wake = r; });
+  const inbox = { [Symbol.asyncIterator]() { return { next: () => idle.then(() => ({ done: true, value: undefined })) }; } };
+  const q = sdk.query({ prompt: inbox, options: { cwd, tools: [], settingSources: [] } });
+  (async () => { try { for await (const m of q) void m; } catch { /* 查完就關 */ } })();
+  try {
+    return await Promise.race([
+      q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 30000)),
+    ]);
+  } finally { wake(); try { q.close(); } catch { /* 已關 */ } }
+}
+
+// 健康檢查：SDK 裝了沒、版本、載不載得起來、這台電腦有沒有登入（看登入檔或環境變數，不送任何請求、不花用量）
+async function health() {
+  const out = { id: ID, name: 'Claude Code', ok: false, version: '', login: false, detail: '' };
+  try { out.version = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'node_modules', '@anthropic-ai', 'claude-agent-sdk', 'package.json'), 'utf8')).version || ''; } catch { out.detail = '找不到 @anthropic-ai/claude-agent-sdk（請在專案資料夾執行 npm install）'; return out; }
+  try { await loadSdk(); } catch (err) { out.detail = 'SDK 載入失敗：' + err.message; return out; }
+  const home = require('os').homedir();
+  out.login = !!(process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_CODE_OAUTH_TOKEN) || require('fs').existsSync(require('path').join(process.env.CLAUDE_CONFIG_DIR || require('path').join(home, '.claude'), '.credentials.json'));
+  out.ok = true;
+  out.detail = out.login ? '可以使用' : '沒找到登入資料（Windows／Linux 看 ~/.claude/.credentials.json；macOS 存在鑰匙圈，這裡看不到也可能正常）';
+  return out;
+}
+
+module.exports = { health, preToolHook, id: ID, capabilities: CAPABILITIES, permissionModes: PERMISSION_MODES, start, normalize, rateLimits, makeInbox };

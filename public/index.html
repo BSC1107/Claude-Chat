@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Claude Chat</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<aside id="side">
+  <div class="top"><b>Claude Chat</b><button id="theme" class="ghost" title="深色／淺色" aria-label="切換深色或淺色">◐</button><button id="quit" class="ghost" title="結束程式" aria-label="結束程式">⏻</button></div>
+  <button id="new" class="primary">＋ 新對話</button>
+  <div class="filter"><input id="q" type="search" placeholder="找對話…" aria-label="找對話"><select id="folder" aria-label="只看某個專案"></select></div>
+  <nav id="list"></nav>
+  <footer id="limits"></footer>
+</aside>
+<main id="main">
+  <header id="head"></header>
+  <section id="log" tabindex="-1"><div id="msgs"></div><div id="partial" class="msg a md"></div><div id="prog"></div><div id="pend"></div></section>
+  <div id="foot">
+    <div id="chips"></div>
+    <div id="box"><button id="attach" class="ghost" title="附加圖片或檔案（也可以拖進來或 Ctrl+V 貼上）" aria-label="附加檔案">＋</button><textarea id="ta" rows="1" aria-label="訊息"></textarea><button id="send" aria-label="送出">↑</button></div>
+    <div id="hint">Enter 送出・Shift+Enter 換行・Shift+Tab 換授權・Esc 叫停</div>
+  </div>
+</main>
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>
