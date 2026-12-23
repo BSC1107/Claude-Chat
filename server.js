@@ -194,10 +194,21 @@ async function image(res, f) {
   return send(res, 200, await fsp.readFile(real), type);
 }
 
-// 視窗都關掉就結束程式：等 10 秒（重新整理、馬上再開不算），還在執行或等批准的對話先留著，做完才結束
-let seen = 0, opened = false;
+// 視窗都關掉就結束程式：頁面有說再見就等 1.5 秒（重新整理會馬上連回來），沒說（斷線、當掉）等 10 秒。
+// 還有對話在執行：跳出視窗問一次，確定才中斷並結束；按否就把視窗開回來。問不了（不是 Windows）就等它們做完
+let seen = 0, opened = false, bye = 0, asking = false, cantAsk = false;
 function quit() { for (const a of agents.values()) { try { a.run.close(); } catch { /* 已關 */ } } setTimeout(() => process.exit(0), 200); }
-setInterval(() => { if (opened && !clients.size && !starting.size && Date.now() - seen > 10000 && ![...agents.values()].some((a) => a.status !== 'idle')) { opened = false; quit(); } }, 2000).unref();
+setInterval(async () => {
+  if (!opened || asking || clients.size || Date.now() - seen < (bye > seen - 3000 ? 1500 : 10000)) return;
+  const n = [...agents.values()].filter((a) => a.status !== 'idle').length + starting.size;
+  if (n) {
+    if (cantAsk) return;
+    asking = true; const yes = await files.confirmBox(`還有 ${n} 段對話在執行，關閉會中斷它們。\n確定要關閉嗎？`).catch(() => null); asking = false;
+    if (yes === null) { cantAsk = true; return; }
+    if (!yes) { seen = Date.now(); bye = 0; if (!clients.size && !NO_OPEN) openWindow(); return; }
+  }
+  opened = false; quit();
+}, 500).unref();
 
 async function route(req, res) {
   seen = Date.now();
@@ -285,6 +296,8 @@ async function route(req, res) {
     if (a) { a.closing = true; a.run.close(); for (let i = 0; i < 50 && agents.get(sid) === a; i++) await new Promise((r) => setTimeout(r, 100)); }
     await files.recycle(path.resolve(it.file)); delete config.sessions[sid]; saveConfig(); emit({ t: 'state' }); return send(res, 200, { ok: true });
   }
+  if (P === '/api/bye') { bye = Date.now(); return send(res, 200, { ok: true }); } // 頁面要關了（或重新整理）
+  if (P === '/api/pickdir') return send(res, 200, { path: await files.pickFolder(typeof b.start === 'string' ? b.start : '') }); // 新對話：用選的挑專案資料夾
   if (P === '/api/open') { // 用檔案總管開啟專案資料夾
     const a = agents.get(sid), it = a || (await find(sid)); if (!it || !isDir(it.cwd)) return send(res, 404, { error: '資料夾不在了' });
     spawn(process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open', [path.resolve(it.cwd)], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); return send(res, 200, { ok: true });

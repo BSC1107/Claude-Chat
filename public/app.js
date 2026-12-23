@@ -130,11 +130,15 @@ async function fetchChat() {
 // ---------- 新對話 ----------
 function startNode() {
   const box = h('div', { class: 'start' }, h('h2', {}, '開始新對話'), h('p', {}, '選一個專案資料夾，然後在下面輸入。'));
-  const own = h('input', { type: 'text', placeholder: '或貼上資料夾的完整路徑，例如 D:\\Projects\\MyApp', oninput: () => { fresh.cwd = own.value.trim() || pick.value; } });
-  const pick = h('select', { 'aria-label': '專案資料夾', onchange: () => { fresh.cwd = pick.value; own.value = ''; } }, state.folders.map((f) => h('option', { value: f, selected: f === fresh.cwd }, `${base(f)}　${f}`)));
-  if (!state.folders.includes(fresh.cwd)) fresh.cwd = state.folders[0] || '';
-  if (state.folders.length) box.append(pick); box.append(own); return box;
+  const list = [...new Set([...picked, ...state.folders])]; if (!list.includes(fresh.cwd)) fresh.cwd = list[0] || '';
+  const pick = h('select', { 'aria-label': '專案資料夾', onchange: () => { fresh.cwd = pick.value; } }, list.map((f) => h('option', { value: f, selected: f === fresh.cwd }, `${base(f)}　${f}`)));
+  const browse = h('button', { type: 'button', onclick: () => act(async () => { // 跳出系統的選擇資料夾視窗
+    browse.disabled = true; let r; try { r = await post('/api/pickdir', { start: fresh.cwd }); } finally { browse.disabled = false; }
+    if (!r.path) return; if (!picked.includes(r.path)) picked.unshift(r.path); fresh.cwd = r.path; box.replaceWith(startNode()); $('ta').focus();
+  }) }, list.length ? '選其他資料夾…' : '選擇資料夾…');
+  box.append(h('div', { class: 'pickrow' }, list.length ? pick : null, browse)); return box;
 }
+const picked = []; // 這次用選的挑過、還沒開過對話的資料夾
 
 // ---------- 等你批准 ----------
 function card(d) {
@@ -159,11 +163,11 @@ function card(d) {
 function drawSide() {
   const q = $('q').value.trim().toLowerCase(), f = $('folder').value, el = $('folder'), sig = state.folders.join('|');
   if (el._s !== sig) { el._s = sig; el.replaceChildren(h('option', { value: '' }, '所有專案'), ...state.folders.map((p) => h('option', { value: p, title: p }, base(p)))); el.value = state.folders.includes(f) ? f : ''; }
-  const inF = (s) => !el.value || s.cwd === el.value, hit = state.sessions.filter((s) => inF(s) && (!q || (s.title + ' ' + s.cwd).toLowerCase().includes(q))).sort((a, b) => b.pin - a.pin), rows = hit.slice(0, 200);
+  const inF = (s) => !el.value || s.cwd === el.value, hit = state.sessions.filter((s) => inF(s) && (!q || (s.title + ' ' + s.cwd).toLowerCase().includes(q))).sort((a, b) => b.pin - a.pin), me = cur(), rows = hit.filter((s) => s !== me).slice(0, 200), rest = hit.length - (hit.includes(me) ? 1 : 0); // 正在用的那一段固定在最上面，不受搜尋和專案篩選影響
   const deep = q && found.q === q ? found.list.map((x) => ({ x, s: state.sessions.find((s) => s.sid === x.sid) })).filter((y) => y.s && inF(y.s) && !hit.includes(y.s)) : [];
-  const s2 = JSON.stringify([sel, hit.length, rows.map((s) => [s.sid, s.title, s.status, ago(s.ts), s.elsewhere, s.pin, unread.has(s.sid)]), found.busy, deep.map((y) => y.x)]);
+  const s2 = JSON.stringify([sel, hit.length, [...(me ? [me] : []), ...rows].map((s) => [s.sid, s.title, s.status, ago(s.ts), s.elsewhere, s.pin, unread.has(s.sid)]), found.busy, deep.map((y) => y.x)]);
   const row = (s, snip) => h('button', { class: 'it' + (s.sid === sel ? ' on' : ''), title: s.title + '\n' + s.cwd, onclick: () => select(s.sid), oncontextmenu: (e) => { e.preventDefault(); more(s, e.clientX, e.clientY); } }, h('i', { class: 'dot ' + (unread.has(s.sid) && s.status !== 'working' && s.status !== 'waiting' ? 'new' : s.status) }), h('b', {}, (s.pin ? '📌 ' : '') + s.title), snip ? h('small', { class: 'sn' }, snip) : h('small', {}, `${base(s.cwd)}・${s.status === 'waiting' ? '等你批准' : s.status === 'working' ? '執行中' : s.elsewhere ? '開在終端機' : ago(s.ts)}`));
-  if ($('list')._s !== s2) { $('list')._s = s2; $('list').replaceChildren(...rows.map((s) => row(s)), ...(deep.length ? [h('div', { class: 'sec' }, '對話內容有提到'), ...deep.map((y) => row(y.s, y.x.snip))] : []), found.busy ? h('div', { class: 'sec' }, '正在找對話內容…') : q && !hit.length && !deep.length ? h('div', { class: 'sec' }, '找不到') : '', hit.length > rows.length ? h('div', { class: 'more' }, `還有 ${hit.length - rows.length} 段，用搜尋找`) : ''); }
+  if ($('list')._s !== s2) { $('list')._s = s2; $('list').replaceChildren(me ? h('div', { class: 'now' }, h('div', { class: 'sec' }, '正在使用'), row(me)) : '', ...rows.map((s) => row(s)), ...(deep.length ? [h('div', { class: 'sec' }, '對話內容有提到'), ...deep.map((y) => row(y.s, y.x.snip))] : []), found.busy ? h('div', { class: 'sec' }, '正在找對話內容…') : q && !hit.length && !deep.length ? h('div', { class: 'sec' }, '找不到') : '', rest > rows.length ? h('div', { class: 'more' }, `還有 ${rest - rows.length} 段，用搜尋找`) : ''); }
   const U = state.update; $('update').hidden = !U; if (U && $('update')._v !== U.version) { $('update')._v = U.version; $('update').href = U.url; $('update').title = `目前是 ${state.version}。下載後解壓縮，蓋過原本的資料夾，再點 start.cmd`; $('update').textContent = `有新版 ${U.version}，點這裡下載`; }
   const L = state.limits, s3 = JSON.stringify([L, Math.floor(Date.now() / 60000)]); if ($('limits')._s === s3) return; $('limits')._s = s3;
   if (!L.ts) return $('limits').replaceChildren(h('span', {}, '正在查剩餘額度…'));
@@ -306,7 +310,8 @@ $('new').onclick = () => { const s = cur(); if (s && !s.gone) fresh.cwd = s.cwd;
 $('q').oninput = deepFind; $('folder').onchange = () => drawSide();
 const light = (on) => { document.documentElement.classList.toggle('light', on); localStorage.setItem('light', on ? '1' : ''); };
 light(localStorage.getItem('light') === null ? matchMedia('(prefers-color-scheme: light)').matches : !!localStorage.getItem('light')); $('theme').onclick = () => light(!document.documentElement.classList.contains('light'));
-$('quit').onclick = async () => { const n = state ? state.sessions.filter(busy).length : 0; if (!(await confirmBox(n ? `還有 ${n} 段對話在執行，結束會中斷它們。` : '要結束 Claude Chat 嗎？直接關掉視窗也會結束。', '結束程式'))) return; act(async () => { await post('/api/quit', { force: true }); es.close(); document.body.replaceChildren(h('div', { class: 'empty' }, '已結束，可以關掉這個視窗。')); window.close(); }); };
+// 關視窗就是結束程式：跟程式說一聲，它才不用等很久；還有對話在執行時，它會跳出視窗問要不要中斷
+addEventListener('pagehide', () => { navigator.sendBeacon('/api/bye', new Blob(['{}'], { type: 'application/json' })); });
 
 // ---------- 即時更新 ----------
 let loading = null, again = false;
