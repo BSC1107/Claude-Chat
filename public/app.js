@@ -306,7 +306,7 @@ $('new').onclick = () => { const s = cur(); if (s && !s.gone) fresh.cwd = s.cwd;
 $('q').oninput = deepFind; $('folder').onchange = () => drawSide();
 const light = (on) => { document.documentElement.classList.toggle('light', on); localStorage.setItem('light', on ? '1' : ''); };
 light(localStorage.getItem('light') === null ? matchMedia('(prefers-color-scheme: light)').matches : !!localStorage.getItem('light')); $('theme').onclick = () => light(!document.documentElement.classList.contains('light'));
-$('quit').onclick = async () => { const n = state ? state.sessions.filter(busy).length : 0; if (!(await confirmBox(n ? `還有 ${n} 段對話在執行，結束會中斷它們。` : '要結束 Claude Chat 嗎？之後再執行 start.cmd 就能打開。', '結束程式'))) return; act(async () => { await post('/api/quit', { force: true }); es.close(); document.body.replaceChildren(h('div', { class: 'empty' }, '已結束，可以關掉這個視窗。')); }); };
+$('quit').onclick = async () => { const n = state ? state.sessions.filter(busy).length : 0; if (!(await confirmBox(n ? `還有 ${n} 段對話在執行，結束會中斷它們。` : '要結束 Claude Chat 嗎？直接關掉視窗也會結束。', '結束程式'))) return; act(async () => { await post('/api/quit', { force: true }); es.close(); document.body.replaceChildren(h('div', { class: 'empty' }, '已結束，可以關掉這個視窗。')); window.close(); }); };
 
 // ---------- 即時更新 ----------
 let loading = null, again = false;

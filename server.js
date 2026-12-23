@@ -194,7 +194,13 @@ async function image(res, f) {
   return send(res, 200, await fsp.readFile(real), type);
 }
 
+// 視窗都關掉就結束程式：等 10 秒（重新整理、馬上再開不算），還在執行或等批准的對話先留著，做完才結束
+let seen = 0, opened = false;
+function quit() { for (const a of agents.values()) { try { a.run.close(); } catch { /* 已關 */ } } setTimeout(() => process.exit(0), 200); }
+setInterval(() => { if (opened && !clients.size && !starting.size && Date.now() - seen > 10000 && ![...agents.values()].some((a) => a.status !== 'idle')) { opened = false; quit(); } }, 2000).unref();
+
 async function route(req, res) {
+  seen = Date.now();
   if (!HOSTS.has(req.headers.host || '')) return send(res, 403, { error: 'forbidden' }); // 擋其他網站偷偷呼叫
   const url = new URL(req.url, 'http://x'), P = url.pathname;
   if (req.method === 'GET') {
@@ -217,7 +223,7 @@ async function route(req, res) {
     if (P === '/api/events') {
       if (req.headers['sec-fetch-site'] === 'cross-site') return send(res, 403, { error: 'forbidden' });
       res.writeHead(200, { ...SAFE, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write(': ok\n\n');
-      clients.add(res); req.on('close', () => clients.delete(res)); refreshLimits(); refreshModels(); checkUpdate(); return;
+      clients.add(res); opened = true; req.on('close', () => { clients.delete(res); seen = Date.now(); }); refreshLimits(); refreshModels(); checkUpdate(); return;
     }
     const f = path.join(PUBLIC, P === '/' ? 'index.html' : path.normalize(decodeURIComponent(P))), rel = path.relative(PUBLIC, f);
     if (rel.startsWith('..') || path.isAbsolute(rel) || !TYPES[path.extname(f)]) return send(res, 404, { error: 'not found' });
@@ -297,8 +303,7 @@ async function route(req, res) {
   if (P === '/api/quit') {
     const busy = [...agents.values()].filter((a) => a.status !== 'idle').length;
     if (busy && !b.force) return send(res, 409, { error: `還有 ${busy} 段對話在執行` });
-    for (const a of agents.values()) { try { a.run.close(); } catch { /* 已關 */ } }
-    send(res, 200, { ok: true }); setTimeout(() => process.exit(0), 200); return;
+    send(res, 200, { ok: true }); return quit();
   }
   return send(res, 404, { error: 'not found' });
 }
