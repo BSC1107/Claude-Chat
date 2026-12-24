@@ -10,14 +10,29 @@ let state = null, sel = localStorage.getItem('sel') || '', chat = null, limitN =
 const drafts = new Map(), unread = new Set(), openSteps = new Set();
 const draft = (k = sel) => { if (!drafts.has(k)) drafts.set(k, { text: '', imgs: [], files: [] }); return drafts.get(k); };
 const cur = () => state && state.sessions.find((s) => s.sid === sel);
-const fresh = { cwd: localStorage.getItem('cwd') || '', mode: localStorage.getItem('mode') || 'default', model: '' }; // 新對話的設定
+const fresh = { cwd: localStorage.getItem('cwd') || '', mode: localStorage.getItem('newMode') || 'auto', model: 'opus' }; // 新對話的設定
 const base = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || p;
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s);
+const store = (k, v) => { try { localStorage.setItem(k, v); } catch { /* 空間滿了：不影響使用 */ } };
 function toast(t) { $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('show'), 4200); }
 function ago(ts) { const m = Math.floor((Date.now() - ts) / 60000); return m < 1 ? '剛剛' : m < 60 ? m + ' 分鐘前' : m < 1440 ? Math.floor(m / 60) + ' 小時前' : m < 43200 ? Math.floor(m / 1440) + ' 天前' : new Date(ts).toLocaleDateString('zh-TW'); }
 // input 有給：可以輸入文字，回傳輸入的字（取消是 false）
 function confirmBox(text, okText, input) {
   return new Promise((res) => { let v = false; const inp = input === undefined ? null : h('input', { type: 'text', value: input, 'aria-label': text }), yes = () => { v = inp ? inp.value : true; d.close(); }; const d = h('dialog', {}, h('p', {}, text), inp, h('div', { class: 'row' }, h('button', { onclick: () => d.close() }, '取消'), h('button', { class: 'primary', onclick: yes }, okText))); if (inp) inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); yes(); } }; d.addEventListener('close', () => { d.remove(); res(v); }); document.body.append(d); d.showModal(); });
+}
+
+const tell = (text) => new Promise((res) => { const d = h('dialog', {}, h('p', {}, text), h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => d.close() }, '知道了'))); d.addEventListener('close', () => { d.remove(); res(); }); document.body.append(d); d.showModal(); }); // 比較長、需要看清楚的說明
+// 選資料夾：回傳路徑，取消是空字串
+function pickFolder(title, start) {
+  return new Promise((res) => {
+    let at = '', out = '', n = 0; const where = h('input', { type: 'text', 'aria-label': '目前位置', spellcheck: 'false', placeholder: '也可以直接貼上路徑，按 Enter 前往' }), list = h('div', { class: 'dirs' }), up = h('button', { type: 'button' }, '↑ 上一層'), ok = h('button', { class: 'primary', type: 'button', onclick: () => { out = at; d.close(); } }, '選這個資料夾');
+    const go = async (p) => { const k = ++n; let j; try { j = await post('/api/dirs', { path: p }); } catch (e) { return toast(e.message); } if (k !== n) return;
+      at = j.path; where.value = at; ok.disabled = !at; up.disabled = j.parent === null; up.onclick = () => go(j.parent);
+      list.replaceChildren(...(j.dirs.length ? j.dirs.map((x) => h('button', { type: 'button', onclick: () => go(x.path) }, '📁 ' + x.name)) : [h('p', {}, j.error || '裡面沒有其他資料夾')])); list.scrollTop = 0; };
+    where.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go(where.value.trim().replace(/^"|"$/g, '')); } };
+    const d = h('dialog', { class: 'pick' }, h('b', {}, title), h('div', { class: 'row' }, up, where), list, h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => d.close() }, '取消'), ok));
+    d.addEventListener('close', () => { d.remove(); res(out); }); document.body.append(d); d.showModal(); go(start || '');
+  });
 }
 
 // ---------- 長文字貼上自動縮小 ----------
@@ -106,8 +121,10 @@ function blocks() { // 連續的工具步驟收成一行
   }
   return out;
 }
-let atEnd = true; const log = $('log');
-log.addEventListener('scroll', () => { atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40; }, { passive: true });
+let atEnd = true, below = false, lastKey = ''; const log = $('log'); // below：往上看的時候，下面有新內容
+function drawLatest() { if (atEnd) below = false; const el = $('latest'); el.hidden = atEnd || !sel || !chat; el.firstChild.textContent = below ? '↓ 有新內容' : '↓ 回到最新'; el.classList.toggle('new', below); }
+log.addEventListener('scroll', () => { atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40; drawLatest(); }, { passive: true });
+$('latest').firstChild.onclick = () => { atEnd = true; toEnd(); drawLatest(); };
 const toEnd = () => { if (atEnd) log.scrollTop = log.scrollHeight; };
 new ResizeObserver(toEnd).observe($('msgs')); new ResizeObserver(toEnd).observe(log);
 function drawMsgs() {
@@ -117,28 +134,35 @@ function drawMsgs() {
   const want = blocks(); if (chat.total > chat.msgs.length) want.unshift({ key: 'more' + chat.total, more: 1 });
   const have = [...box.children]; let i = 0; while (i < want.length && i < have.length && have[i]._k === want[i].key) i++; // 前面沒變的不重畫，選取的文字和展開狀態才會留著
   have.slice(i).forEach((x) => x.remove());
-  for (const b of want.slice(i)) { const el = b.more ? h('button', { class: 'more', onclick: () => { limitN += 300; atEnd = false; fetchChat(); } }, `顯示更早的（還有 ${chat.total - chat.msgs.length} 則）`) : b.steps ? stepsNode(b.steps, b.id) : msgNode(b.m); el._k = b.key; box.append(el); }
-  drawPartial(); toEnd();
+  for (const b of want.slice(i)) { const el = b.more ? h('button', { class: 'more', onclick: () => { limitN += 300; atEnd = false; fetchChat(); } }, `顯示更早的（還有 ${chat.total - chat.msgs.length} 則）`) : b.steps ? stepsNode(b.steps, b.id) : msgNode(b.m); el._k = b.key; if (b.m) el._m = b.m; box.append(el); }
+  const k = want.length ? want[want.length - 1].key : ''; if (lastKey && k !== lastKey && !atEnd) below = true; lastKey = k;
+  drawPartial(); toEnd(); drawLatest();
 }
-let pT = 0; function drawPartial() { if (pT) return; pT = requestAnimationFrame(() => { pT = 0; $('partial').innerHTML = chat && chat.partial ? mdHtml(chat.partial) : ''; toEnd(); }); }
+// 從搜尋結果跳到那一句
+let jump = null;
+function doJump() {
+  const j = jump; if (!j || j.sid !== sel) return; jump = null;
+  const el = [...$('msgs').children].find((x) => x._m && x._m.ts === j.ts && x._m.r === j.r && x._m.t.toLowerCase().includes(j.q)); if (!el) return;
+  el.querySelectorAll('details').forEach((x) => { x.open = true; }); let to = el;
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const i = w.currentNode.data.toLowerCase().indexOf(j.q); if (i < 0 || w.currentNode.parentElement.closest('summary,button')) continue; to = w.currentNode.parentElement; if (window.Highlight) { const r = new Range(); r.setStart(w.currentNode, i); r.setEnd(w.currentNode, i + j.q.length); CSS.highlights.set('hit', new Highlight(r)); } break; }
+  atEnd = false; to.scrollIntoView({ block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2500); drawLatest();
+}
+let pT = 0; function drawPartial() { if (pT) return; pT = requestAnimationFrame(() => { pT = 0; $('partial').innerHTML = chat && chat.partial ? mdHtml(chat.partial) : ''; if (chat && chat.partial && !atEnd) below = true; toEnd(); drawLatest(); }); }
 let fetchN = 0;
 async function fetchChat() {
-  const sid = sel, n = ++fetchN; if (!sid) return;
-  try { const r = await fetch(`/api/messages?n=${limitN}&sid=${encodeURIComponent(sid)}`), j = await r.json(); if (sel !== sid || n !== fetchN) return; if (!r.ok) { select(''); return; } chat = j; drawMsgs(); drawHead(); } catch { /* 斷線時等重新連上再抓 */ }
+  const sid = sel, n = ++fetchN, from = jump && jump.sid === sid ? '&from=' + encodeURIComponent(jump.ts) : ''; if (!sid) return;
+  try { const r = await fetch(`/api/messages?n=${limitN}&sid=${encodeURIComponent(sid)}${from}`), j = await r.json(); if (sel !== sid || n !== fetchN) return; if (!r.ok) { select(''); return; } chat = j; if (from) { limitN = Math.max(limitN, j.msgs.length); atEnd = false; } drawMsgs(); drawHead(); if (from) doJump(); } catch { /* 斷線時等重新連上再抓 */ }
 }
 
 // ---------- 新對話 ----------
 function startNode() {
   const box = h('div', { class: 'start' }, h('h2', {}, '開始新對話'), h('p', {}, '選一個專案資料夾，然後在下面輸入。'));
-  const list = [...new Set([...picked, ...state.folders])]; if (!list.includes(fresh.cwd)) fresh.cwd = list[0] || '';
+  const list = [...new Set([...chosen, ...state.folders])]; if (!list.includes(fresh.cwd)) fresh.cwd = list[0] || '';
   const pick = h('select', { 'aria-label': '專案資料夾', onchange: () => { fresh.cwd = pick.value; } }, list.map((f) => h('option', { value: f, selected: f === fresh.cwd }, `${base(f)}　${f}`)));
-  const browse = h('button', { type: 'button', onclick: () => act(async () => { // 跳出系統的選擇資料夾視窗
-    browse.disabled = true; let r; try { r = await post('/api/pickdir', { start: fresh.cwd }); } finally { browse.disabled = false; }
-    if (!r.path) return; if (!picked.includes(r.path)) picked.unshift(r.path); fresh.cwd = r.path; box.replaceWith(startNode()); $('ta').focus();
-  }) }, list.length ? '選其他資料夾…' : '選擇資料夾…');
+  const browse = h('button', { type: 'button', onclick: async () => { const p = await pickFolder('選一個專案資料夾', fresh.cwd); if (!p) return; if (!chosen.includes(p)) chosen.unshift(p); fresh.cwd = p; box.replaceWith(startNode()); $('ta').focus(); } }, list.length ? '選其他資料夾…' : '選擇資料夾…');
   box.append(h('div', { class: 'pickrow' }, list.length ? pick : null, browse)); return box;
 }
-const picked = []; // 這次用選的挑過、還沒開過對話的資料夾
+const chosen = []; // 這次用選的挑過、還沒開過對話的資料夾
 
 // ---------- 等你批准 ----------
 function card(d) {
@@ -154,21 +178,32 @@ function card(d) {
     return f;
   }
   const why = h('input', { type: 'text', placeholder: '拒絕的理由或改做什麼（可不填）', autocomplete: 'off' }), plan = d.tool === 'ExitPlanMode';
-  return h('div', { class: 'card' + (d.risk ? ' risk' : '') }, d.risk ? h('div', { class: 'rk' }, '高風險：' + d.risk) : null, h('b', {}, plan ? '計畫寫好了，要照這樣做嗎？' : '想要' + d.summary),
+  return h('div', { class: 'card perm' + (d.risk ? ' risk' : '') }, d.risk ? h('div', { class: 'rk' }, '高風險：' + d.risk) : null, h('b', {}, plan ? '計畫寫好了，要照這樣做嗎？' : '想要' + d.summary),
     plan ? md(d.detail, 'plan md') : d.diff ? diffBox(d.diff) : h('pre', {}, d.detail),
-    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => go({ action: 'allow' }) }, '批准'), d.canAlways ? h('button', { onclick: () => go({ action: 'always' }) }, '批准，以後同類不用問') : null, h('button', { class: 'danger', onclick: () => go({ action: 'deny', message: why.value }) }, '拒絕'), why));
+    h('div', { class: 'row' }, h('button', { class: 'primary', 'data-key': d.risk ? null : 'KeyY', title: d.risk ? '高風險操作只能用滑鼠按' : 'Alt+Y', onclick: () => go({ action: 'allow' }) }, '批准'), d.canAlways ? h('button', { 'data-key': 'KeyA', title: 'Alt+A', onclick: () => go({ action: 'always' }) }, '批准，以後同類不用問') : null, h('button', { class: 'danger', 'data-key': 'KeyX', title: 'Alt+X', onclick: () => go({ action: 'deny', message: why.value }) }, '拒絕'), why),
+    h('small', {}, d.risk ? '高風險操作請看清楚，用滑鼠按批准・Alt+X 拒絕' : `Alt+Y 批准${d.canAlways ? '・Alt+A 以後都批准' : ''}・Alt+X 拒絕`));
 }
+// 批准快捷鍵：按畫面上第一張卡片的按鈕。剛跳出來半秒內不算，免得按到還沒看到的
+let pendAt = 0;
+document.addEventListener('keydown', (e) => {
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || !['KeyY', 'KeyA', 'KeyX'].includes(e.code) || document.querySelector('dialog[open]')) return;
+  const c = $('pend').querySelector('.card.perm'); if (!c) return; e.preventDefault(); if (Date.now() - pendAt < 500) return;
+  const b = c.querySelector(`[data-key=${e.code}]`); if (b) b.click(); else toast(c.classList.contains('risk') ? '這是高風險操作，請看清楚後用滑鼠按批准' : '這一項沒有「以後都批准」');
+});
 
 // ---------- 畫面 ----------
 function drawSide() {
   const q = $('q').value.trim().toLowerCase(), f = $('folder').value, el = $('folder'), sig = state.folders.join('|');
   if (el._s !== sig) { el._s = sig; el.replaceChildren(h('option', { value: '' }, '所有專案'), ...state.folders.map((p) => h('option', { value: p, title: p }, base(p)))); el.value = state.folders.includes(f) ? f : ''; }
-  const inF = (s) => !el.value || s.cwd === el.value, hit = state.sessions.filter((s) => inF(s) && (!q || (s.title + ' ' + s.cwd).toLowerCase().includes(q))).sort((a, b) => b.pin - a.pin), me = cur(), rows = hit.filter((s) => s !== me).slice(0, 200), rest = hit.length - (hit.includes(me) ? 1 : 0); // 正在用的那一段固定在最上面，不受搜尋和專案篩選影響
+  const inF = (s) => !el.value || s.cwd === el.value, hit = state.sessions.filter((s) => inF(s) && (!q || (s.title + ' ' + s.cwd).toLowerCase().includes(q))).sort((a, b) => (b.status === 'waiting') - (a.status === 'waiting') || b.pin - a.pin), me = cur(), rows = hit.filter((s) => s !== me).slice(0, 200), rest = hit.length - (hit.includes(me) ? 1 : 0); // 正在用的那一段固定在最上面，不受搜尋和專案篩選影響
   const deep = q && found.q === q ? found.list.map((x) => ({ x, s: state.sessions.find((s) => s.sid === x.sid) })).filter((y) => y.s && inF(y.s) && !hit.includes(y.s)) : [];
-  const s2 = JSON.stringify([sel, hit.length, [...(me ? [me] : []), ...rows].map((s) => [s.sid, s.title, s.status, ago(s.ts), s.elsewhere, s.pin, unread.has(s.sid)]), found.busy, deep.map((y) => y.x)]);
-  const row = (s, snip) => h('button', { class: 'it' + (s.sid === sel ? ' on' : ''), title: s.title + '\n' + s.cwd, onclick: () => select(s.sid), oncontextmenu: (e) => { e.preventDefault(); more(s, e.clientX, e.clientY); } }, h('i', { class: 'dot ' + (unread.has(s.sid) && s.status !== 'working' && s.status !== 'waiting' ? 'new' : s.status) }), h('b', {}, (s.pin ? '📌 ' : '') + s.title), snip ? h('small', { class: 'sn' }, snip) : h('small', {}, `${base(s.cwd)}・${s.status === 'waiting' ? '等你批准' : s.status === 'working' ? '執行中' : s.elsewhere ? '開在終端機' : ago(s.ts)}`));
-  if ($('list')._s !== s2) { $('list')._s = s2; $('list').replaceChildren(me ? h('div', { class: 'now' }, h('div', { class: 'sec' }, '正在使用'), row(me)) : '', ...rows.map((s) => row(s)), ...(deep.length ? [h('div', { class: 'sec' }, '對話內容有提到'), ...deep.map((y) => row(y.s, y.x.snip))] : []), found.busy ? h('div', { class: 'sec' }, '正在找對話內容…') : q && !hit.length && !deep.length ? h('div', { class: 'sec' }, '找不到') : '', rest > rows.length ? h('div', { class: 'more' }, `還有 ${rest - rows.length} 段，用搜尋找`) : ''); }
-  const U = state.update; $('update').hidden = !U; if (U && $('update')._v !== U.version) { $('update')._v = U.version; $('update').href = U.url; $('update').title = `目前是 ${state.version}。下載後解壓縮，蓋過原本的資料夾，再點 start.cmd`; $('update').textContent = `有新版 ${U.version}，點這裡下載`; }
+  for (const id of picked) if (!state.sessions.some((s) => s.sid === id)) picked.delete(id);
+  drawBulk(hit.includes(me) ? [me, ...rows] : rows); const s2 = JSON.stringify([picking && [...picked], sel, hit.length, [...(me ? [me] : []), ...rows].map((s) => [s.sid, s.title, s.status, ago(s.ts), s.elsewhere, s.pin, unread.has(s.sid)]), found.busy, deep.map((y) => y.x)]);
+  const pickOne = (s) => { if (busy(s)) return toast('這段對話還在執行，不能刪'); picked.has(s.sid) ? picked.delete(s.sid) : picked.add(s.sid); drawSide(); };
+  const row = (s, snip, x) => h('div', { class: 'itw' + (s.status === 'waiting' ? ' wait' : '') }, picking ? h('input', { type: 'checkbox', 'aria-label': '選取 ' + s.title, checked: picked.has(s.sid), onclick: (e) => { e.preventDefault(); setTimeout(() => pickOne(s)); } }) : null, itemOf(s, snip, x), picking ? null : h('button', { class: 'mo ghost', title: '更多操作', 'aria-label': '更多操作：' + s.title, onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); more(s, r.left, r.bottom + 2); } }, '⋯'));
+  const itemOf = (s, snip, x) => h('button', { class: 'it' + (s.sid === sel ? ' on' : ''), title: s.title + '\n' + s.cwd, onclick: () => (picking ? pickOne(s) : select(s.sid, x && { sid: s.sid, ts: x.ts, r: x.r, q })), oncontextmenu: (e) => { e.preventDefault(); more(s, e.clientX, e.clientY); } }, h('i', { class: 'dot ' + (unread.has(s.sid) && s.status !== 'working' && s.status !== 'waiting' ? 'new' : s.status) }), h('b', {}, (s.pin ? '📌 ' : '') + s.title), snip ? h('small', { class: 'sn' }, snip) : h('small', {}, `${base(s.cwd)}・${s.status === 'waiting' ? '等你批准' : s.status === 'working' ? '執行中' : s.elsewhere ? '開在終端機' : ago(s.ts)}`));
+  if ($('list')._s !== s2) { $('list')._s = s2; $('list').replaceChildren(me ? h('div', { class: 'now' }, h('div', { class: 'sec' }, '正在使用'), row(me)) : '', ...rows.map((s) => row(s)), ...(deep.length ? [h('div', { class: 'sec' }, '對話內容有提到'), ...deep.map((y) => row(y.s, y.x.snip, y.x))] : []), found.busy ? h('div', { class: 'sec' }, '正在找對話內容…') : q && !hit.length && !deep.length ? h('div', { class: 'sec' }, '找不到') : '', rest > rows.length ? h('div', { class: 'more' }, `還有 ${rest - rows.length} 段，用搜尋找`) : ''); }
+  const U = state.update; $('update').hidden = !U; if (U && $('update')._v !== U.version) { $('update')._v = U.version; $('manup').href = U.url; $('manup').title = '下載後解壓縮，蓋過原本的資料夾，再點 start.cmd'; $('doup').title = `目前是 ${state.version}`; $('doup').textContent = `更新到 ${U.version}`; }
   const L = state.limits, s3 = JSON.stringify([L, Math.floor(Date.now() / 60000)]); if ($('limits')._s === s3) return; $('limits')._s = s3;
   if (!L.ts) return $('limits').replaceChildren(h('span', {}, '正在查剩餘額度…'));
   $('limits').replaceChildren(h('div', { class: 'lh' }, h('span', {}, '剩餘額度'), h('button', { class: 'ghost', title: `${ago(L.ts)}更新，點一下重新查`, 'aria-label': '重新查額度', onclick: () => act(() => post('/api/limits', {})) }, '↻')),
@@ -184,12 +219,33 @@ function deepFind() {
   clearTimeout(findT); const q = $('q').value.trim().toLowerCase(); found = { q: '', list: [], busy: q.length > 1 }; drawSide(); if (q.length < 2) return;
   findT = setTimeout(async () => { let list = []; try { list = await (await fetch('/api/search?q=' + encodeURIComponent(q))).json(); } catch { /* 斷線 */ } if ($('q').value.trim().toLowerCase() === q) { found = { q, list, busy: false }; drawSide(); } }, 350);
 }
+// 多選刪除
+let picking = false; const picked = new Set();
+$('multi').onclick = () => { picking = !picking; picked.clear(); drawSide(); };
+function drawBulk(rows) {
+  $('multi').textContent = picking ? '取消' : '多選'; const el = $('bulk'), can = rows.filter((s) => !busy(s)), all = can.length > 0 && can.every((s) => picked.has(s.sid)); el.hidden = !picking; if (!picking) return;
+  el.replaceChildren(h('span', {}, `已選 ${picked.size} 段`), h('button', { onclick: () => { can.forEach((s) => (all ? picked.delete(s.sid) : picked.add(s.sid))); drawSide(); } }, all ? '全不選' : '全選'), h('button', { class: 'danger', disabled: !picked.size, onclick: removePicked }, '刪除'));
+}
+async function removePicked() {
+  const ids = [...picked], bad = []; if (!(await confirmBox(`要刪除選取的 ${ids.length} 段對話嗎？會移到資源回收筒，終端機也會看不到。`, `刪除 ${ids.length} 段`))) return;
+  picking = false; picked.clear(); drawSide();
+  for (const [i, sid] of ids.entries()) { toast(`刪除中… ${i + 1} / ${ids.length}`); const s = state.sessions.find((x) => x.sid === sid); try { await post('/api/delete', { sid }); if (sel === sid) select(''); } catch (e) { bad.push(`「${clip(s ? s.title : sid, 24)}」${e.message}`); } }
+  await load(); if (bad.length) tell(`刪了 ${ids.length - bad.length} 段，${bad.length} 段沒刪：${bad.slice(0, 5).join('；')}`); else toast(`已把 ${ids.length} 段移到資源回收筒`);
+}
+// 專案資料夾搬家了：選新位置，同一個舊位置的對話一起改
+async function relink(s) {
+  const p = await pickFolder(`「${base(s.cwd)}」搬到哪裡了？`, s.cwd.replace(/[\\/][^\\/]+[\\/]*$/, '')); if (!p) return;
+  const same = state.sessions.filter((x) => x.gone && (x.cwd + '\\').toLowerCase().replace(/\//g, '\\').startsWith((s.cwd + '\\').toLowerCase().replace(/\//g, '\\'))).length;
+  if (!(await confirmBox(`把 ${same} 段對話的資料夾從\n${s.cwd}\n改成\n${p}\n嗎？`, '改到新位置'))) return;
+  toast('處理中，對話很長時要等一下…'); act(async () => { const r = await post('/api/relink', { sid: s.sid, cwd: p }); await load(); fetchChat(); if (r.skipped.length) tell(`改好 ${r.n} 段，${r.skipped.length} 段沒改：${r.skipped.slice(0, 5).join('；')}`); else toast(`改好了，${r.n} 段對話可以接續`); });
+}
 // 對話的更多操作（標題列 ⋯，或在左邊清單按右鍵）
 function more(s, x, y) {
   document.querySelectorAll('.pop').forEach((p) => p.remove());
   const it = (t, fn, cls) => h('button', { class: cls, onclick: () => { p.remove(); fn(); } }, t), lab = (b) => act(async () => { await post('/api/label', { sid: s.sid, ...b }); load(); });
   const p = h('div', { class: 'pop' }, it(s.pin ? '取消釘選' : '釘選在最上面', () => lab({ pin: !s.pin })), it('改名…', async () => { const t = await confirmBox('對話名稱（清空就用回原本的）', '改名', s.title); if (t !== false) lab({ title: t }); }),
-    s.gone ? null : it('開啟專案資料夾', () => act(() => post('/api/open', { sid: s.sid }))), it('複製「回終端機接續」的指令', () => copy(`cd "${s.cwd}"; claude --resume ${s.sid}`)),
+    it('匯出成檔案（Markdown）', () => h('a', { href: '/api/export?sid=' + encodeURIComponent(s.sid), download: '' }).click()),
+    s.gone ? it('重新指定專案資料夾…', () => relink(s)) : it('開啟專案資料夾', () => act(() => post('/api/open', { sid: s.sid }))), it('複製「回終端機接續」的指令', () => copy(`cd "${s.cwd}"; claude --resume ${s.sid}`)),
     it('刪除…', async () => { if (await confirmBox(`要刪除「${clip(s.title, 40)}」嗎？會移到資源回收筒，終端機也會看不到這段對話。`, '刪除')) act(async () => { await post('/api/delete', { sid: s.sid }); if (sel === s.sid) select(''); toast('已移到資源回收筒'); load(); }); }, 'danger'));
   document.body.append(p); p.style.left = Math.max(6, Math.min(x, innerWidth - p.offsetWidth - 6)) + 'px'; p.style.top = Math.max(6, Math.min(y, innerHeight - p.offsetHeight - 6)) + 'px'; p.firstChild.focus();
 }
@@ -201,11 +257,11 @@ const busy = (s) => !!(s && (s.status === 'working' || s.status === 'waiting'));
 function drawHead() {
   const s = cur(), p = s || fresh, sig = JSON.stringify([sel, s && [s.title, s.cwd, s.mode, s.model, s.modelUsed, s.elsewhere, s.gone], fresh.mode, fresh.model, state.models, s && chat && [chat.ctx, chat.win]]);
   if ($('head')._s === sig) return; $('head')._s = sig;
-  const set = (k, v) => { if (!s) { fresh[k] = v; if (k === 'mode') localStorage.setItem('mode', v); return drawHead(); } act(async () => { await post('/api/pref', { sid: s.sid, [k]: v }); }).then(load); };
+  const set = (k, v) => { if (!s) { fresh[k] = v; if (k === 'mode') localStorage.setItem('newMode', v); return drawHead(); } act(async () => { await post('/api/pref', { sid: s.sid, [k]: v }); }).then(load); };
   const opt = (x, v) => h('option', { value: x.id, selected: x.id === v }, x.label);
   const opts = (list, v) => { const old = list.filter((x) => x.latest === false); return [...list.filter((x) => x.latest !== false).map((x) => opt(x, v)), v && !list.some((x) => x.id === v) ? opt({ id: v, label: v }, v) : null, old.length ? h('optgroup', { label: '指定版本' }, old.map((x) => opt(x, v))) : null]; };
   const pick = (label, list, v, k) => h('select', { 'aria-label': label, title: label, onchange: (e) => set(k, e.target.value) }, opts(list, v));
-  $('head').replaceChildren(h('div', { class: 'ti' }, h('b', {}, s ? s.title : '新對話'), s ? h('small', { title: s.cwd }, s.cwd + (s.modelUsed ? '・' + s.modelUsed : '') + (s.gone ? '・資料夾已不在，只能看紀錄' : s.elsewhere ? '・正開在終端機' : '')) : ''), s && !s.gone && chat && chat.ctx >= 1000 ? h('button', { class: 'ctx' + (chat.ctx > 200000 || (chat.win && chat.ctx / chat.win > 0.7) ? ' hot' : ''), title: `這段對話目前的長度：${chat.ctx.toLocaleString()} token${chat.win ? `，上限 ${kilo(chat.win)}` : ''}。越長，每次回覆用的額度越多。點一下可以壓縮`, onclick: compact }, `長度 ${kilo(chat.ctx)}${chat.win ? `（${Math.round(chat.ctx / chat.win * 100)}%）` : ''}`) : '', pick('授權', state.modes, p.mode, 'mode'), pick('模型', state.models, p.model, 'model'), s ? h('button', { class: 'ghost', title: '更多操作', 'aria-label': '更多操作', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); more(cur(), r.right - 210, r.bottom + 4); } }, '⋯') : '');
+  $('head').replaceChildren(h('div', { class: 'ti' }, h('b', {}, s ? s.title : '新對話'), s ? h('small', { title: s.cwd }, s.cwd + (s.modelUsed ? '・' + s.modelUsed : '') + (s.gone ? '・資料夾已不在，只能看紀錄' : s.elsewhere ? '・正開在終端機' : '')) : ''), s && s.gone ? h('button', { class: 'primary', onclick: () => relink(s) }, '資料夾搬家了？重新指定') : '', s && !s.gone && chat && chat.ctx >= 1000 ? h('button', { class: 'ctx' + (chat.ctx > 200000 || (chat.win && chat.ctx / chat.win > 0.7) ? ' hot' : ''), title: `這段對話目前的長度：${chat.ctx.toLocaleString()} token${chat.win ? `，上限 ${kilo(chat.win)}` : ''}。越長，每次回覆用的額度越多。點一下可以壓縮`, onclick: compact }, `長度 ${kilo(chat.ctx)}${chat.win ? `（${Math.round(chat.ctx / chat.win * 100)}%）` : ''}`) : '', pick('授權', state.modes, p.mode, 'mode'), pick('模型', state.models, p.model, 'model'), s ? h('button', { class: 'ghost', title: '更多操作', 'aria-label': '更多操作', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); more(cur(), r.right - 210, r.bottom + 4); } }, '⋯') : '');
 }
 function drawFoot() {
   const s = cur(), ta = $('ta'), d = draft(), b = busy(s), empty = !ta.value.trim() && !d.imgs.length && !d.files.length, stop = b && empty;
@@ -214,7 +270,7 @@ function drawFoot() {
 }
 function drawPend() {
   const mine = state.decisions.filter((d) => d.sid === sel), sig = mine.map((d) => d.id).join(), s = cur();
-  if ($('pend')._s !== sig + sel) { $('pend')._s = sig + sel; $('pend').replaceChildren(...mine.map(card)); if (mine.length) atEnd = true; }
+  if ($('pend')._s !== sig + sel) { $('pend')._s = sig + sel; pendAt = Date.now(); $('pend').replaceChildren(...mine.map(card)); if (mine.length) atEnd = true; }
   const td = (s && busy(s) && s.todos) || [], mark = { completed: '✔ ', in_progress: '▶ ' };
   $('prog').replaceChildren(...(s && s.status === 'working' ? [h('div', {}, (s.activity || '執行中') + '…'.repeat(/…$/.test(s.activity) ? 0 : 1))] : []), ...(td.length ? [h('ul', {}, td.map((t) => h('li', { class: t.s }, (mark[t.s] || '○ ') + t.t)))] : [])); toEnd();
 }
@@ -223,9 +279,14 @@ function chips() {
   const d = draft(), rm = (l, i) => h('button', { class: 'ghost', title: '移除', 'aria-label': '移除', onclick: () => { l.splice(i, 1); chips(); } }, '✕');
   $('chips').replaceChildren(...d.imgs.map((x, i) => h('div', { class: 'chip' }, h('img', { src: `data:${x.type};base64,${x.data}`, alt: '附圖' }), rm(d.imgs, i))), ...d.files.map((x, i) => h('div', { class: 'chip', title: x.name }, h('span', {}, x.name), rm(d.files, i)))); drawFoot();
 }
-function grow() { const ta = $('ta'); ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }
-function select(sid) {
-  draft().text = $('ta').value; sel = sid; localStorage.setItem('sel', sid); unread.delete(sid); chat = null; limitN = 150; atEnd = true; $('msgs').replaceChildren(); $('partial').replaceChildren();
+function grow() { const ta = $('ta'); ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; } // 多 2px：放大字體時四捨五入才不會冒出捲軸
+// 草稿：打到一半的字存在瀏覽器裡，關掉視窗再開還在（圖片和附檔不存）
+let keepT; function keepDrafts() { clearTimeout(keepT); draft().text = $('ta').value; store('drafts', JSON.stringify([...drafts].map(([k, d]) => [k, pasteFull(d.text)]).filter(([, t]) => t.trim()).slice(-50))); }
+try { for (const [k, t] of JSON.parse(localStorage.getItem('drafts') || '[]')) draft(k).text = isLong(t) ? fold(t) : t; } catch { /* 壞掉就不還原 */ }
+addEventListener('pagehide', keepDrafts);
+function select(sid, at) {
+  jump = at || null; lastKey = ''; below = false; if (window.Highlight) CSS.highlights.delete('hit');
+  keepDrafts(); sel = sid; localStorage.setItem('sel', sid); unread.delete(sid); chat = null; limitN = 150; atEnd = true; $('msgs').replaceChildren(); $('partial').replaceChildren();
   $('ta').value = draft().text; grow(); chips(); draw(); drawMsgs(); fetchChat(); $('ta').focus();
 }
 async function addFiles(list) {
@@ -245,10 +306,10 @@ async function submit(force) {
   if (!from && !fresh.cwd) return toast('請先選一個專案資料夾');
   closeMenu(); if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); // 做完或等批准時，視窗不在前面才跳通知
   sending = true; const body = { text, images: d.imgs, files: d.files, force }; if (from) body.sid = from; else Object.assign(body, { cwd: fresh.cwd, mode: fresh.mode, model: fresh.model });
-  ta.value = ''; grow(); atEnd = true; drafts.set(from, { text: '', imgs: [], files: [] }); chips();
+  ta.value = ''; grow(); atEnd = true; drafts.set(from, { text: '', imgs: [], files: [] }); chips(); keepDrafts();
   try { const r = await post('/api/send', body); if (!from) { localStorage.setItem('cwd', fresh.cwd); await load(); if (sel === '') select(r.sid); } else load(); }
   catch (e) {
-    const back = { text, imgs: d.imgs, files: d.files }; drafts.set(from, back); if (sel === from) { ta.value = text; grow(); chips(); } // 沒送成功：內容放回輸入框
+    const back = { text, imgs: d.imgs, files: d.files }; drafts.set(from, back); if (sel === from) { ta.value = text; grow(); chips(); } keepDrafts(); // 沒送成功：內容放回輸入框
     if (e.elsewhere) { sending = false; if (await confirmBox('這段對話看起來還開在終端機裡。兩邊同時用，紀錄會互相打架。請先在終端機輸入 /exit 關掉。', '已經關了，繼續送出') && sel === from) submit(true); return; }
     toast(e.message);
   } finally { sending = false; }
@@ -292,7 +353,7 @@ function recall(dir) {
   hist.i = i; hist.text = i ? (isLong(said[i - 1]) ? fold(said[i - 1]) : said[i - 1]) : ''; ta.value = hist.text; ta.setSelectionRange(ta.value.length, ta.value.length); grow(); drawFoot(); return true;
 }
 $('ta').addEventListener('blur', () => setTimeout(closeMenu, 100));
-$('ta').addEventListener('input', () => { grow(); drawFoot(); openMenu(); });
+$('ta').addEventListener('input', () => { grow(); drawFoot(); openMenu(); clearTimeout(keepT); keepT = setTimeout(keepDrafts, 400); });
 $('ta').addEventListener('keydown', (e) => {
   const ta = e.target, s = cur(); if (e.isComposing || menuKey(e)) return;
   if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && !e.altKey && recall(e.key === 'ArrowUp' ? 1 : -1)) return e.preventDefault();
@@ -312,10 +373,38 @@ const light = (on) => { document.documentElement.classList.toggle('light', on); 
 light(localStorage.getItem('light') === null ? matchMedia('(prefers-color-scheme: light)').matches : !!localStorage.getItem('light')); $('theme').onclick = () => light(!document.documentElement.classList.contains('light'));
 // 關視窗就是結束程式：跟程式說一聲，它才不用等很久；還有對話在執行時，它會跳出視窗問要不要中斷
 addEventListener('pagehide', () => { navigator.sendBeacon('/api/bye', new Blob(['{}'], { type: 'application/json' })); });
+$('restart').onclick = async () => {
+  const n = state ? state.sessions.filter(busy).length : 0; if (!(await confirmBox(n ? `還有 ${n} 段對話在執行，重新啟動會中斷它們。` : '要重新啟動 Claude Chat 嗎？對話紀錄都會留著。', '重新啟動'))) return;
+  act(async () => {
+    const { pid } = await post('/api/restart', { force: true }); await comeBack(pid);
+  });
+};
+async function comeBack(pid) { // 等新的程式起來，再重新載入畫面
+  es.close(); toast('重新啟動中…');
+  for (let i = 0; i < 60; i++) { await new Promise((r) => setTimeout(r, 300)); try { const s = await (await fetch('/api/state')).json(); if (s.pid !== pid) return location.reload(); } catch { /* 還沒起來 */ } }
+  throw new Error('重新啟動沒有成功，請關掉視窗，再點一次 start.cmd');
+}
+$('doup').onclick = async () => {
+  if (!(await confirmBox(`要更新到 ${state.update.version} 嗎？會自動下載、換好再重新啟動，對話和設定都會留著。`, '更新'))) return;
+  $('doup').disabled = true; $('doup').textContent = '更新中，請等一下…';
+  try { const { pid } = await post('/api/update', {}); await comeBack(pid); } catch (e) { $('doup').disabled = false; $('update')._v = ''; draw(); tell(e.message); }
+};
+// 字體大小：只放大對話、清單和輸入框
+const zoomTo = (z) => { z = Math.min(160, Math.max(80, z)); document.documentElement.style.setProperty('--z', z / 100); store('zoom', z); grow(); return z; }; let zoomNow = zoomTo(Number(localStorage.getItem('zoom')) || 100);
+$('font').onclick = (e) => {
+  document.querySelectorAll('.pop').forEach((p) => p.remove()); const r = e.currentTarget.getBoundingClientRect(), v = h('button', { title: '回到 100%', onclick: () => set(100) }, zoomNow + '%'), set = (z) => { zoomNow = zoomTo(z); v.textContent = zoomNow + '%'; };
+  const p = h('div', { class: 'pop fz' }, h('button', { 'aria-label': '縮小', onclick: () => set(zoomNow - 10) }, 'A−'), v, h('button', { 'aria-label': '放大', onclick: () => set(zoomNow + 10) }, 'A＋')); document.body.append(p); p.style.left = r.left - 40 + 'px'; p.style.top = r.bottom + 4 + 'px';
+};
+// 快捷鍵說明
+const KEYS = [['Enter', '送出'], ['Shift+Enter', '換行'], ['/', '選指令'], ['@', '選專案裡的檔案'], ['↑ / ↓', '叫回之前說過的話（輸入框是空的時候）'], ['Shift+Tab', '切換授權'], ['Esc', '叫停'], ['Alt+N', '開新對話'], ['Alt+Y', '批准'], ['Alt+A', '批准，以後同類不用問'], ['Alt+X', '拒絕'], ['Ctrl+V', '貼上文字、圖片或檔案'], ['?', '打開這份說明（游標不在輸入框時）']];
+function help() { const d = h('dialog', { onclick: (e) => { if (e.target === d) d.close(); } }, h('b', {}, '快捷鍵'), h('table', { class: 'keys' }, KEYS.map(([k, t]) => h('tr', {}, h('td', {}, h('kbd', {}, k)), h('td', {}, t)))), h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => d.close() }, '關閉'))); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal(); }
+$('help').onclick = help;
+document.addEventListener('keydown', (e) => { if (e.key === '?' && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !document.querySelector('dialog[open]')) { e.preventDefault(); help(); } });
 
 // ---------- 即時更新 ----------
 let loading = null, again = false;
 function load() { if (loading) { again = true; return loading; } loading = (async () => { try { do { again = false; const r = await fetch('/api/state'); if (r.ok) state = await r.json(); } while (again); if (sel && !cur()) { sel = ''; chat = null; } draw(); } catch { /* 斷線：等重新連上 */ } finally { loading = null; } })(); return loading; }
+$('ta').value = draft().text; grow();
 const es = new EventSource('/api/events');
 es.onopen = () => { load().then(() => { fetchChat(); if (!sel) drawMsgs(); }); };
 es.onerror = () => { if (es.readyState !== 1) toast('連線中斷，正在重新連線…'); };
