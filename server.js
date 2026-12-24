@@ -15,7 +15,7 @@ const files = require('./lib/files');
 const { zh } = require('./lib/commands');
 const move = require('./lib/move');
 const updater = require('./lib/update');
-const { pullAll } = require('./lib/pull');
+const { pullAll, accounts, login } = require('./lib/pull');
 
 const PORT = Number(process.env.CHAT_PORT) || 47831, HOST = '127.0.0.1';
 const DATA = path.resolve(__dirname, process.env.CHAT_DATA || '.data'), CONFIG = path.join(DATA, 'config.json'), UPLOADS = path.join(DATA, 'uploads'), PUBLIC = path.join(__dirname, 'public');
@@ -221,7 +221,7 @@ const messagesOf = async (sid) => { // 正在執行的看記憶體裡的，其�
   const it = await find(sid); if (!it) return null; const f = await S.load(it.file);
   return { msgs: failed.has(sid) ? f.msgs.concat(failed.get(sid)) : f.msgs, ctx: f.ctx, model: f.model, partial: '', title: it.title, cwd: it.cwd };
 };
-let updating = false, pulling = null;
+let updating = false, pulling = null, signing = false;
 setInterval(async () => {
   if (!opened || asking || updating || clients.size || Date.now() - seen < (bye > seen - 3000 ? 1500 : 10000)) return;
   const n = busyCount();
@@ -371,10 +371,15 @@ async function route(req, res) {
     try { await respawn(); } catch (err) { return send(res, 500, { error: '沒有重新啟動成功：' + err.message }); }
     send(res, 200, { ok: true, pid: process.pid }); return quit();
   }
-  if (P === '/api/pull') { // 抓最新：沒給 only 只檢查有沒有新版；給了就更新選的那幾個
+  if (P === '/api/login') { // 打開瀏覽器登入 GitHub。畫面按取消或關掉時，這個請求會斷，登入程式也一起停
+    if (signing) return send(res, 409, { error: '已經有一個登入在進行' });
+    signing = true; const stop = new AbortController(); res.on('close', () => { if (!res.writableEnded) stop.abort(); });
+    try { return send(res, 200, await login(stop.signal)); } catch (err) { return send(res, 500, { error: err.message }); } finally { signing = false; }
+  }
+  if (P === '/api/pull') { // 抓最新：沒給 only 只檢查有沒有新版；給了就更新選的那幾個；多給 account 就是這幾個改用這個帳號再檢查
     if (pulling) return send(res, 409, { error: '正在抓取，請等一下' });
-    pulling = (async () => pullAll((await state()).folders, [...agents.values()].filter((a) => a.status !== 'idle').map((a) => a.cwd), __dirname, { only: Array.isArray(b.only) ? b.only.map(String) : null }))().finally(() => { pulling = null; updateAt = 0; checkUpdate(); });
-    try { return send(res, 200, { list: await pulling }); } catch (err) { return send(res, 500, { error: err.message }); }
+    pulling = (async () => pullAll((await state()).folders, [...agents.values()].filter((a) => a.status !== 'idle').map((a) => a.cwd), __dirname, { only: Array.isArray(b.only) ? b.only.map(String) : null, account: Array.isArray(b.only) ? String(b.account || '') : '' }))().finally(() => { pulling = null; updateAt = 0; checkUpdate(); });
+    try { const list = await pulling; return send(res, 200, { list, accounts: list.some((x) => x.login) ? await accounts() : [] }); } catch (err) { return send(res, 500, { error: err.message }); }
   }
   if (P === '/api/update') { // 一鍵更新：換好檔案就重新啟動
     if (!update) return send(res, 409, { error: '目前沒有新版' });
