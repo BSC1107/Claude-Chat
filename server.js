@@ -12,6 +12,7 @@ const policy = require('./lib/policy');
 const uploads = require('./lib/uploads');
 const S = require('./lib/sessions');
 const files = require('./lib/files');
+const { zh } = require('./lib/commands');
 const move = require('./lib/move');
 const updater = require('./lib/update');
 
@@ -27,12 +28,13 @@ const BUILD = (() => { // 啟動當下的程式內容：再點一次 start.cmd �
 const DEFAULT_MODE = 'auto', DEFAULT_MODEL = 'opus'; // 沒選過時的授權和模型；opus 是最新版 Opus（目前 5.6）。public/app.js 的新對話預設要一致
 let MODELS = ['Opus', 'Sonnet', 'Haiku'].map((x) => ({ id: x.toLowerCase(), label: x + '（最新版）', latest: true })); // 還沒查到帳號的清單前先用這份
 const MODES = [{ id: 'default', label: '先問我' }, { id: 'acceptEdits', label: '自動改檔' }, { id: 'plan', label: '只規劃' }, { id: 'auto', label: '自動' }];
+const EFFORTS = [{ id: '', label: '思考：預設' }, { id: 'low', label: '思考：低' }, { id: 'medium', label: '思考：中' }, { id: 'high', label: '思考：高' }, { id: 'xhigh', label: '思考：很高' }, { id: 'max', label: '思考：最高' }];
 
 // ---------- 設定 ----------
 let config = { sessions: {} };
 try { config = { ...config, ...JSON.parse(fs.readFileSync(CONFIG, 'utf8')) }; } catch (err) { if (err.code !== 'ENOENT') console.error('設定檔讀不到，先用預設值：' + err.message); }
 function saveConfig() { fs.mkdirSync(DATA, { recursive: true }); const tmp = CONFIG + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(config, null, 2)); fs.renameSync(tmp, CONFIG); }
-const prefOf = (sid) => { const p = { mode: DEFAULT_MODE, ...(config.sessions[sid] || {}) }; p.model = p.model || DEFAULT_MODEL; return p; };
+const prefOf = (sid) => { const p = { mode: DEFAULT_MODE, effort: '', ...(config.sessions[sid] || {}) }; p.model = p.model || DEFAULT_MODEL; return p; };
 // 批准後 Claude 換了授權模式（計畫核准、以後同類不用問）：畫面和下次接續都要跟著換
 function keepMode(sid, mode) { if (!MODES.some((m) => m.id === mode)) return; config.sessions[sid] = { ...prefOf(sid), mode }; saveConfig(); }
 // 計畫核准後的授權：回到進入「只規劃」之前的；不知道就用預設
@@ -115,7 +117,7 @@ const failed = new Map(); // 中斷原因：對話檔裡不會有，要另外顯
 async function launch(sid, cwd, item) {
   fs.mkdirSync(UPLOADS, { recursive: true }); // 要先存在，Claude 讀附檔才不用每次請示
   const p = prefOf(sid), old = item ? await S.load(item.file) : { msgs: [], ctx: 0, model: '' }, a = { ctx: old.ctx, sid, cwd, status: 'idle', activity: '', partial: '', live: [], base: old.msgs.slice(), todos: null, title: item ? item.title : '', modelUsed: old.model, at: Date.now() };
-  a.run = await claude.start({ sessionId: sid, resume: !!item, cwd, permissionMode: p.mode, model: p.model, extraDirs: [UPLOADS],
+  a.run = await claude.start({ sessionId: sid, resume: !!item, cwd, permissionMode: p.mode, model: p.model, effort: p.effort, extraDirs: [UPLOADS],
     onApproval: (n, i, o) => ask(a, n, i || {}, o),
     onPreTool: (n, i) => { const why = policy.riskOf(n, i); return why ? { ask: '高風險操作：' + why } : null; } });
   agents.set(sid, a); pump(a);
@@ -171,11 +173,11 @@ setInterval(checkUpdate, 10 * 60000).unref();
 // ---------- 畫面資料 ----------
 async function state() {
   const items = await S.list(), mine = new Set([...agents.keys(), ...starting.keys()]), out = await S.openElsewhere(mine), have = new Set(items.map((x) => x.sid));
-  const view = (x) => { const a = agents.get(x.sid), p = prefOf(x.sid); return { sid: x.sid, title: p.title || x.title, pin: !!p.pin, cwd: x.cwd, ts: a ? Math.max(a.at, x.ts || 0) : x.ts, mode: p.mode, model: p.model, elsewhere: out.has(x.sid), gone: !isDir(x.cwd), status: a ? a.status : 'off', activity: a ? a.activity : '', todos: a ? a.todos : null, modelUsed: a ? a.modelUsed : '' }; };
+  const view = (x) => { const a = agents.get(x.sid), p = prefOf(x.sid); return { sid: x.sid, title: p.title || x.title, pin: !!p.pin, cwd: x.cwd, ts: a ? Math.max(a.at, x.ts || 0) : x.ts, mode: p.mode, model: p.model, effort: p.effort, elsewhere: out.has(x.sid), gone: !isDir(x.cwd), status: a ? a.status : 'off', activity: a ? a.activity : '', todos: a ? a.todos : null, modelUsed: a ? a.modelUsed : '' }; };
   const fresh = [...agents.values()].filter((a) => !have.has(a.sid)).map((a) => ({ sid: a.sid, title: a.title || '新對話', cwd: a.cwd, ts: a.at })); // 剛開、還沒寫進紀錄檔的
   // 只列還有對話的資料夾
   const folders = [...new Set([...fresh, ...items].map((x) => x.cwd))].filter((p) => !/[\\/]\.claude[\\/]worktrees[\\/]/.test(p) && isDir(p));
-  return { sessions: [...fresh, ...items].map(view).sort((a, b) => b.ts - a.ts), folders, models: MODELS, modes: MODES, limits, build: BUILD, pid: process.pid, version: VERSION, update,
+  return { sessions: [...fresh, ...items].map(view).sort((a, b) => b.ts - a.ts), folders, models: MODELS, modes: MODES, efforts: EFFORTS, limits, build: BUILD, pid: process.pid, version: VERSION, update,
     decisions: [...decisions.values()].map(({ id, sid, tool, risk, canAlways, kind, summary, detail, diff, questions }) => ({ id, sid, tool, risk, canAlways, kind, summary, detail, diff, questions })) };
 }
 const find = async (sid) => (await S.list()).find((x) => x.sid === sid);
@@ -249,7 +251,7 @@ async function route(req, res) {
     if (P === '/api/search') { const q = (url.searchParams.get('q') || '').trim(); return send(res, 200, q.length < 2 ? [] : await S.search(q)); }
     if (P === '/api/commands') { // / 指令：對話開著就問它（含專案自己的），沒開就用一般清單
       const a = agents.get(url.searchParams.get('sid') || ''); let l = commands; if (a) { try { l = await a.run.commands(); } catch { /* 用一般清單 */ } }
-      return send(res, 200, l.filter((c) => c && c.name && !c.name.startsWith('__')).map((c) => ({ name: c.name, desc: S.clip(c.description, 120), hint: S.clip(c.argumentHint, 60) })));
+      return send(res, 200, l.filter((c) => c && c.name && !c.name.startsWith('__')).map((c) => zh({ name: c.name, desc: S.clip(c.description, 120), hint: S.clip(c.argumentHint, 60) })));
     }
     if (P === '/api/files') { // @ 選檔案：只列出已知專案資料夾
       const cwd = url.searchParams.get('cwd') || ''; if (!(await state()).folders.includes(cwd) && ![...agents.values()].some((a) => a.cwd === cwd)) return send(res, 403, { error: '不是專案資料夾' });
@@ -275,7 +277,7 @@ async function route(req, res) {
     if (!a) {
       if (b.cwd) { // 新對話
         cwd = path.resolve(String(b.cwd).trim().replace(/^"|"$/g, '')); if (!path.isAbsolute(String(b.cwd).trim().replace(/^"|"$/g, '')) || !isDir(cwd)) return send(res, 400, { error: '找不到這個資料夾' });
-        id = crypto.randomUUID(); config.sessions[id] = { mode: MODES.some((m) => m.id === b.mode) ? b.mode : DEFAULT_MODE, model: MODELS.some((m) => m.id === b.model) ? b.model : DEFAULT_MODEL };
+        id = crypto.randomUUID(); config.sessions[id] = { mode: MODES.some((m) => m.id === b.mode) ? b.mode : DEFAULT_MODE, model: MODELS.some((m) => m.id === b.model) ? b.model : DEFAULT_MODEL, effort: EFFORTS.some((m) => m.id === b.effort) ? b.effort : '' };
         saveConfig();
       } else {
         item = await find(sid); if (!item) return send(res, 404, { error: '找不到這段對話' });
@@ -305,6 +307,7 @@ async function route(req, res) {
     try {
       if (b.mode !== undefined) { if (!MODES.some((m) => m.id === b.mode)) return send(res, 400, { error: '沒有這個授權' }); if (a) await a.run.setPermissionMode(b.mode); if (b.mode === 'plan' && p.mode !== 'plan') p.prev = p.mode; p.mode = b.mode; }
       if (b.model !== undefined) { if (!MODELS.some((m) => m.id === b.model)) return send(res, 400, { error: '沒有這個模型' }); if (a) { await a.run.setModel(b.model); a.modelUsed = ''; } p.model = b.model; }
+      if (b.effort !== undefined) { if (!EFFORTS.some((m) => m.id === b.effort)) return send(res, 400, { error: '沒有這個思考程度' }); if (a) await a.run.setEffort(b.effort); p.effort = b.effort; }
     } catch (err) { return send(res, 500, { error: '沒有換成功：' + err.message }); }
     config.sessions[sid] = p; saveConfig(); emit({ t: 'state' });
     return send(res, 200, { ok: true });

@@ -24,6 +24,8 @@ const CAPABILITIES = Object.freeze({
 });
 const PERMISSION_MODES = ['default', 'acceptEdits', 'plan', 'auto']; // 刻意不含 bypassPermissions、dontAsk
 
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']; // 思考程度；模型不支援的，Claude Code 會自己降下來
+
 let sdkPromise = null;
 const loadSdk = () => (sdkPromise || (sdkPromise = import('@anthropic-ai/claude-agent-sdk')));
 
@@ -114,9 +116,9 @@ const READONLY_TOOLS = ['Read', 'Grep', 'Glob', 'AskUserQuestion'];
 
 /**
  * 開始（或接續）一段對話。
- * o: { sessionId, resume, cwd, permissionMode, model, onApproval(name, input, opts) → Promise<決定>,
+ * o: { sessionId, resume, cwd, permissionMode, model, effort, onApproval(name, input, opts) → Promise<決定>,
  *      extraDirs[], appendSystemPrompt, customTools: { server, tools[] }, toolPolicy: 'readonly' }
- * 回傳 run：send / events / cancel / setModel / setPermissionMode / endInput / close
+ * 回傳 run：send / events / cancel / setModel / setEffort / setPermissionMode / endInput / close
  */
 async function start(o) {
   const sdk = await loadSdk();
@@ -128,6 +130,7 @@ async function start(o) {
   };
   if (o.resume) options.resume = o.sessionId; else options.sessionId = o.sessionId;
   if (o.model) options.model = o.model;
+  if (EFFORTS.includes(o.effort)) options.effort = o.effort; // 沒給就用模型的預設
   if (o.extraDirs && o.extraDirs.length) options.additionalDirectories = [...o.extraDirs];
   if (o.appendSystemPrompt) options.systemPrompt = { type: 'preset', preset: 'claude_code', append: o.appendSystemPrompt };
   if (o.toolPolicy === 'readonly') options.tools = READONLY_TOOLS;
@@ -145,6 +148,7 @@ async function start(o) {
     cancel: () => q.interrupt(),
     setModel: (m) => q.setModel(m || undefined),
     setPermissionMode: (m) => q.setPermissionMode(m),
+    setEffort: (e) => q.applyFlagSettings({ effortLevel: e || null }), // 下一則訊息起生效；空的是回到模型預設
     commands: () => q.supportedCommands(),
     endInput: () => inbox.close(), // 不再送新訊息：手上的做完就結束程序
     close() { try { q.close(); } catch { /* 已經停了 */ } inbox.close(); },
@@ -174,7 +178,7 @@ async function catalog(cwd) {
   (async () => { try { for await (const m of q) void m; } catch { /* 查完就關 */ } })();
   try {
     const [list, commands] = await Promise.race([Promise.all([q.supportedModels(), q.supportedCommands()]), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 30000))]);
-    return { commands, models: list.filter((m) => m && m.value && m.value !== 'default').map((m) => ({ id: m.value, label: m.displayName || m.value, latest: !m.overflow })) };
+    return { commands, models: list.filter((m) => m && m.value && m.value !== 'default').map((m) => ({ id: m.value, label: m.displayName || m.value, latest: !m.overflow, efforts: m.supportsEffort ? m.supportedEffortLevels || EFFORTS : [] })) };
   } finally { wake(); try { q.close(); } catch { /* 已關 */ } }
 }
 

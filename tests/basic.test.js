@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { parseLine, stepOf, strip } = require('../lib/sessions');
+const { zh } = require('../lib/commands');
 const { riskOf } = require('../lib/policy');
 const line = (o) => JSON.stringify(o);
 
@@ -24,4 +25,9 @@ test('回覆和工具步驟', () => {
 test('高風險指令會被認出來，一般指令不會', () => {
   for (const c of ['git push origin main', 'rm -rf src', 'git reset --hard', 'npm publish']) assert.ok(riskOf('Bash', { command: c }), c);
   for (const c of ['npm test', 'git status', 'ls -la']) assert.strictEqual(riskOf('Bash', { command: c }), '', c);
+});
+test('/ 指令換成中文說明；外掛的也認得，自己寫的和不認識的不動', () => {
+  assert.strictEqual(zh({ name: 'context', desc: 'Show current context usage', hint: '' }).desc, '看這段對話目前用了多少長度');
+  assert.strictEqual(zh({ name: 'pdf-viewer:open', desc: 'Open a PDF', hint: '[path-or-url]' }).hint, '[路徑或網址]');
+  for (const c of [{ name: 'run', desc: '跑我的專案', hint: '' }, { name: 'my-tool', desc: 'Mine', hint: '' }, { name: 'constructor', desc: 'x', hint: '' }]) assert.strictEqual(zh(c), c);
 });
