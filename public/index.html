@@ -9,14 +9,15 @@
 </head>
 <body>
 <aside id="side">
-  <div class="top"><b>Claude Chat</b><button id="font" class="ghost" title="字體大小" aria-label="字體大小">Aa</button><button id="theme" class="ghost" title="深色／淺色" aria-label="切換深色或淺色">◐</button><button id="restart" class="ghost" title="重新啟動 Claude Chat">重啟</button></div>
-  <button id="new" class="primary">＋ 新對話</button>
+  <div class="top"><b>Claude Chat</b><button id="font" class="ghost" title="字體大小" aria-label="字體大小">Aa</button><button id="theme" class="ghost" title="深色／淺色" aria-label="切換深色或淺色"></button><button id="restart" class="ghost" title="重新啟動 Claude Chat">重啟</button></div>
+  <button id="new" class="primary"><span data-icon="plus"></span>新對話</button>
   <div class="filter"><input id="q" type="search" placeholder="找標題或對話內容…" aria-label="找標題或對話內容"><div class="fr"><select id="folder" aria-label="只看某個專案"></select><button id="multi" title="一次選多段對話來刪除">多選</button></div></div>
   <div id="bulk" hidden></div>
   <nav id="list"></nav>
   <div id="update" hidden><button id="doup" class="primary"></button><a id="manup">改用手動下載</a></div>
   <footer id="limits" aria-label="剩餘額度"></footer>
 </aside>
+<div id="scrim"></div>
 <main id="main">
   <header id="head"></header>
   <section id="log" tabindex="-1"><div id="msgs"></div><div id="partial" class="msg a md"></div><div id="prog"></div><div id="pend"></div></section>
@@ -24,11 +25,11 @@
     <div id="latest" hidden><button></button></div>
     <div id="menu" role="listbox" hidden></div>
     <div id="chips"></div>
-    <div id="box"><button id="attach" class="ghost" title="附加圖片或檔案（也可以拖進來或 Ctrl+V 貼上）" aria-label="附加檔案">＋</button><textarea id="ta" rows="1" aria-label="訊息"></textarea><button id="send" aria-label="送出">↑</button></div>
+    <div id="box"><button id="attach" class="ghost" title="附加圖片或檔案（也可以拖進來或 Ctrl+V 貼上）" aria-label="附加檔案"><span data-icon="plus"></span></button><textarea id="ta" rows="1" aria-label="訊息"></textarea><button id="send" aria-label="送出"></button></div>
     <div id="hint">Enter 送出・Shift+Enter 換行・/ 指令・@ 選檔案・<button id="help" class="ghost">? 全部快捷鍵</button></div>
   </div>
 </main>
-<div id="toast" role="status"></div>
+<div id="toast" role="status" popover="manual"></div>
 <script src="app.js"></script>
 </body>
 </html>
