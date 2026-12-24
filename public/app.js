@@ -376,19 +376,26 @@ const light = (on) => { document.documentElement.classList.toggle('light', on); 
 light(localStorage.getItem('light') === null ? matchMedia('(prefers-color-scheme: light)').matches : !!localStorage.getItem('light')); $('theme').onclick = () => light(!document.documentElement.classList.contains('light'));
 // 關視窗就是結束程式：跟程式說一聲，它才不用等很久；還有對話在執行時，它會跳出視窗問要不要中斷
 addEventListener('pagehide', () => { navigator.sendBeacon('/api/bye', new Blob(['{}'], { type: 'application/json' })); });
-// 一鍵抓最新：所有專案各抓一次，列出結果
+// 抓最新：先檢查所有專案，勾選後才更新。取消勾選的會記住，下次預設不勾
 $('pull').onclick = async () => {
-  const b = $('pull'); b.disabled = true; b.textContent = '抓取中…';
-  try {
-    const { list } = await post('/api/pull', {}), n = list.filter((x) => x.status === 'updated').length, bad = list.filter((x) => ['error', 'skip', 'big'].includes(x.status)).length, mark = { updated: '✔', same: '✔', skip: '！', big: '！', error: '✕', none: '－' };
-    const one = async (x, e) => { // 大更新：看過說明再個別更新
-      const c = e.target.closest('td'); if (!(await confirmBox(`「${x.name}」${x.note.replace('，先不動', '')}。\n更新後檔案會換成遠端的最新版，確定要更新嗎？`, '更新'))) return;
-      c.textContent = '更新中…'; try { const y = (await post('/api/pull', { only: x.dir })).list[0]; c.textContent = y.note; c.parentElement.className = y.status; c.parentElement.firstChild.textContent = mark[y.status]; } catch (err) { c.textContent = err.message; }
-    };
-    const d = h('dialog', { class: 'pulls' }, h('b', {}, (n ? `更新了 ${n} 個專案` : bad ? '沒有專案被更新' : '都已經是最新') + (bad ? `，${bad} 個需要看一下` : '')), h('table', {}, list.map((x) => h('tr', { class: x.status, title: x.dir }, h('td', {}, mark[x.status]), h('td', {}, x.name), h('td', {}, x.note, x.status === 'big' ? h('button', { onclick: (e) => one(x, e) }, '更新這個…') : null)))),
-      h('div', { class: 'row' }, list.some((x) => x.self) ? h('button', { onclick: () => { d.close(); $('restart').click(); } }, '重新啟動 Claude Chat') : null, h('button', { class: 'primary', onclick: () => d.close() }, '知道了')));
-    d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
-  } catch (e) { tell('沒有抓成功：' + e.message); } finally { b.disabled = false; b.textContent = '⇣ 抓最新'; }
+  const b = $('pull'); b.disabled = true; b.textContent = '檢查中…'; let list;
+  try { list = (await post('/api/pull', {})).list; } catch (e) { return tell('沒有檢查成功：' + e.message); } finally { b.disabled = false; b.textContent = '⇣ 抓最新'; }
+  let no = []; try { no = JSON.parse(localStorage.getItem('pullNo') || '[]'); } catch { /* 當作沒有 */ }
+  const ready = list.filter((x) => x.status === 'ready'), other = list.filter((x) => x.status !== 'ready'), mark = { updated: '✔', same: '✔', skip: '！', error: '✕', none: '－' };
+  const line = (x) => h('tr', { class: x.status, title: x.dir }, h('td', {}, mark[x.status]), h('td', {}, x.name), h('td', {}, x.note));
+  const boxes = ready.map((x) => h('input', { type: 'checkbox', checked: !x.big && !no.includes(x.dir), onchange: () => count() })), chosen = () => ready.filter((x, i) => boxes[i].checked);
+  const go = h('button', { class: 'primary' }), close = h('button', { onclick: () => d.close() }, ready.length ? '先不要' : '知道了'), title = h('b', {}, ready.length ? `${ready.length} 個專案有新版，要更新哪些？` : '沒有可以更新的專案'), body = h('div', { class: 'pl' });
+  const count = () => { const n = chosen().length; go.disabled = !n; go.textContent = n ? `更新選取的 ${n} 個` : '更新'; }; count();
+  go.onclick = async () => {
+    const pick = chosen(), seen = ready.map((x) => x.dir); store('pullNo', JSON.stringify([...no.filter((p) => !seen.includes(p)), ...ready.filter((x) => !pick.includes(x) && !x.big).map((x) => x.dir)]));
+    go.disabled = close.disabled = true; boxes.forEach((x) => { x.disabled = true; }); go.textContent = '更新中…';
+    try { const r = (await post('/api/pull', { only: pick.map((x) => x.dir) })).list, ok = r.filter((x) => x.status === 'updated').length; title.textContent = ok === r.length ? `更新好了，共 ${ok} 個專案` : `更新了 ${ok} 個，${r.length - ok} 個沒有更新`; body.replaceChildren(h('table', {}, r.map(line))); go.remove(); if (r.some((x) => x.self)) close.before(h('button', { class: 'primary', onclick: () => { d.close(); $('restart').click(); } }, '重新啟動 Claude Chat')); close.textContent = '知道了'; }
+    catch (e) { title.textContent = '沒有更新成功：' + e.message; go.remove(); close.textContent = '知道了'; }
+    close.disabled = false;
+  };
+  body.append(...ready.map((x, i) => h('label', { class: 'pk', title: x.dir }, boxes[i], h('span', {}, h('b', {}, x.name), x.from ? h('small', {}, '　來源 ' + x.from) : null, h('small', { class: x.big ? 'big' : '' }, x.note + (x.big ? '，更新很大，確定需要再勾' : '')), h('small', {}, '最新：' + x.last)))));
+  if (other.length) body.append(h('details', { open: !ready.length || other.some((x) => x.status === 'error' || x.status === 'skip') }, h('summary', {}, `其他 ${other.length} 個專案`), h('table', {}, other.map(line))));
+  const d = h('dialog', { class: 'pulls' }, title, body, h('div', { class: 'row' }, close, ready.length ? go : null)); d.addEventListener('cancel', (e) => { if (close.disabled) e.preventDefault(); }); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
 };
 $('restart').onclick = async () => {
   const n = state ? state.sessions.filter(busy).length : 0; if (!(await confirmBox(n ? `還有 ${n} 段對話在執行，重新啟動會中斷它們。` : '要重新啟動 Claude Chat 嗎？對話紀錄都會留著。', '重新啟動'))) return;

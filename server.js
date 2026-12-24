@@ -371,10 +371,10 @@ async function route(req, res) {
     try { await respawn(); } catch (err) { return send(res, 500, { error: '沒有重新啟動成功：' + err.message }); }
     send(res, 200, { ok: true, pid: process.pid }); return quit();
   }
-  if (P === '/api/pull') { // 一鍵抓最新：所有有對話的專案；only：確認過的單一大更新
+  if (P === '/api/pull') { // 抓最新：沒給 only 只檢查有沒有新版；給了就更新選的那幾個
     if (pulling) return send(res, 409, { error: '正在抓取，請等一下' });
-    pulling = (async () => pullAll((await state()).folders, [...agents.values()].filter((a) => a.status !== 'idle').map((a) => a.cwd), __dirname, { only: String(b.only || '') }))().finally(() => { pulling = null; updateAt = 0; checkUpdate(); });
-    return send(res, 200, { list: await pulling });
+    pulling = (async () => pullAll((await state()).folders, [...agents.values()].filter((a) => a.status !== 'idle').map((a) => a.cwd), __dirname, { only: Array.isArray(b.only) ? b.only.map(String) : null }))().finally(() => { pulling = null; updateAt = 0; checkUpdate(); });
+    try { return send(res, 200, { list: await pulling }); } catch (err) { return send(res, 500, { error: err.message }); }
   }
   if (P === '/api/update') { // 一鍵更新：換好檔案就重新啟動
     if (!update) return send(res, 409, { error: '目前沒有新版' });
