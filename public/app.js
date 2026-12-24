@@ -7,7 +7,7 @@ function h(tag, props, ...kids) {
   return el;
 }
 // 圖示：同一套線條，跟著文字顏色走
-const ICONS = { plus: '<path d="M8 3v10M3 8h10"/>', up: '<path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/>', down: '<path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/>', stop: '<rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/>', x: '<path d="m4 4 8 8M12 4l-8 8"/>', more: '<path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2.4"/>', menu: '<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>', refresh: '<path d="M13 8a5 5 0 1 1-1.5-3.5L13 6M13 2.5V6H9.5"/>', pin: '<path d="M6 2.5h4M6.5 2.5v4L4.5 9.5h7l-2-3v-4M8 9.5v4"/>', folder: '<path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>', sun: '<circle cx="8" cy="8" r="2.75"/><path d="M8 1.5v1M8 13.5v1M1.5 8h1M13.5 8h1M3.4 3.4l.7.7M11.9 11.9l.7.7M12.6 3.4l-.7.7M4.1 11.9l-.7.7"/>', moon: '<path d="M13.5 9.5A5.75 5.75 0 0 1 6.5 2.5a5.75 5.75 0 1 0 7 7z"/>', caret: '<path d="m4.5 6.5 3.5 3.5 3.5-3.5"/>', check: '<path d="m3 8.5 3.5 3.5L13 4.5"/>', play: '<path d="M5.5 3.5 12 8l-6.5 4.5z" fill="currentColor"/>', ring: '<circle cx="8" cy="8" r="4.5"/>' };
+const ICONS = { pull: '<path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/>', warn: '<path d="M8 3v6.5M8 12.8v.1"/>', minus: '<path d="M4 8h8"/>', plus: '<path d="M8 3v10M3 8h10"/>', up: '<path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/>', down: '<path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/>', stop: '<rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/>', x: '<path d="m4 4 8 8M12 4l-8 8"/>', more: '<path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2.4"/>', menu: '<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>', refresh: '<path d="M13 8a5 5 0 1 1-1.5-3.5L13 6M13 2.5V6H9.5"/>', pin: '<path d="M6 2.5h4M6.5 2.5v4L4.5 9.5h7l-2-3v-4M8 9.5v4"/>', folder: '<path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>', sun: '<circle cx="8" cy="8" r="2.75"/><path d="M8 1.5v1M8 13.5v1M1.5 8h1M13.5 8h1M3.4 3.4l.7.7M11.9 11.9l.7.7M12.6 3.4l-.7.7M4.1 11.9l-.7.7"/>', moon: '<path d="M13.5 9.5A5.75 5.75 0 0 1 6.5 2.5a5.75 5.75 0 1 0 7 7z"/>', caret: '<path d="m4.5 6.5 3.5 3.5 3.5-3.5"/>', check: '<path d="m3 8.5 3.5 3.5L13 4.5"/>', play: '<path d="M5.5 3.5 12 8l-6.5 4.5z" fill="currentColor"/>', ring: '<circle cx="8" cy="8" r="4.5"/>' };
 function icon(name) { const t = document.createElement('template'); t.innerHTML = `<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`; return t.content.firstChild; }
 document.querySelectorAll('[data-icon]').forEach((x) => x.replaceWith(icon(x.dataset.icon)));
 let state = null, sel = localStorage.getItem('sel') || '', chat = null, limitN = 150, toastT;
@@ -430,6 +430,27 @@ const light = (on) => { document.documentElement.classList.toggle('light', on); 
 light(localStorage.getItem('light') === null ? matchMedia('(prefers-color-scheme: light)').matches : !!localStorage.getItem('light')); $('theme').onclick = () => light(!document.documentElement.classList.contains('light'));
 // 關視窗就是結束程式：跟程式說一聲，它才不用等很久；還有對話在執行時，它會跳出視窗問要不要中斷
 addEventListener('pagehide', () => { navigator.sendBeacon('/api/bye', new Blob(['{}'], { type: 'application/json' })); });
+// 抓最新：先檢查所有專案，勾選後才更新。取消勾選的會記住，下次預設不勾
+$('pull').onclick = async () => {
+  const b = $('pull'); b.disabled = true; b.textContent = '檢查中…'; let list;
+  try { list = (await post('/api/pull', {})).list; } catch (e) { return tell('沒有檢查成功：' + e.message); } finally { b.disabled = false; b.replaceChildren(icon('pull'), '抓最新'); }
+  let no = []; try { no = JSON.parse(localStorage.getItem('pullNo') || '[]'); } catch { /* 當作沒有 */ }
+  const ready = list.filter((x) => x.status === 'ready'), other = list.filter((x) => x.status !== 'ready'), mark = { updated: 'check', same: 'check', skip: 'warn', error: 'x', none: 'minus' };
+  const line = (x) => h('tr', { class: x.status, title: x.dir }, h('td', {}, icon(mark[x.status])), h('td', {}, x.name), h('td', {}, x.note));
+  const boxes = ready.map((x) => h('input', { type: 'checkbox', checked: !x.big && !no.includes(x.dir), onchange: () => count() })), chosen = () => ready.filter((x, i) => boxes[i].checked);
+  const go = h('button', { class: 'primary' }), close = h('button', { onclick: () => d.close() }, ready.length ? '先不要' : '知道了'), title = h('b', {}, ready.length ? `${ready.length} 個專案有新版，要更新哪些？` : '沒有可以更新的專案'), body = h('div', { class: 'pl' });
+  const count = () => { const n = chosen().length; go.disabled = !n; go.textContent = n ? `更新選取的 ${n} 個` : '更新'; }; count();
+  go.onclick = async () => {
+    const pick = chosen(), seen = ready.map((x) => x.dir); store('pullNo', JSON.stringify([...no.filter((p) => !seen.includes(p)), ...ready.filter((x) => !pick.includes(x) && !x.big).map((x) => x.dir)]));
+    go.disabled = close.disabled = true; boxes.forEach((x) => { x.disabled = true; }); go.textContent = '更新中…';
+    try { const r = (await post('/api/pull', { only: pick.map((x) => x.dir) })).list, ok = r.filter((x) => x.status === 'updated').length; title.textContent = ok === r.length ? `更新好了，共 ${ok} 個專案` : `更新了 ${ok} 個，${r.length - ok} 個沒有更新`; body.replaceChildren(h('table', {}, r.map(line))); go.remove(); if (r.some((x) => x.self)) close.before(h('button', { class: 'primary', onclick: () => { d.close(); $('restart').click(); } }, '重新啟動 Claude Chat')); close.textContent = '知道了'; }
+    catch (e) { title.textContent = '沒有更新成功：' + e.message; go.remove(); close.textContent = '知道了'; }
+    close.disabled = false;
+  };
+  body.append(...ready.map((x, i) => h('label', { class: 'pk', title: x.dir }, boxes[i], h('span', {}, h('b', {}, x.name), x.from ? h('small', {}, '　來源 ' + x.from) : null, h('small', { class: x.big ? 'big' : '' }, x.note + (x.big ? '，更新很大，確定需要再勾' : '')), h('small', {}, '最新：' + x.last)))));
+  if (other.length) body.append(h('details', { open: !ready.length || other.some((x) => x.status === 'error' || x.status === 'skip') }, h('summary', {}, `其他 ${other.length} 個專案`), h('table', {}, other.map(line))));
+  const d = h('dialog', { class: 'pulls' }, title, body, h('div', { class: 'row' }, close, ready.length ? go : null)); d.addEventListener('cancel', (e) => { if (close.disabled) e.preventDefault(); }); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
+};
 $('restart').onclick = async () => {
   const n = state ? state.sessions.filter(busy).length : 0; if (!(await confirmBox(n ? `還有 ${n} 段對話在執行，重新啟動會中斷它們。` : '要重新啟動 Claude Chat 嗎？對話紀錄都會留著。', '重新啟動'))) return;
   act(async () => {

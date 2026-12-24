@@ -15,6 +15,7 @@ const files = require('./lib/files');
 const { zh } = require('./lib/commands');
 const move = require('./lib/move');
 const updater = require('./lib/update');
+const { pullAll } = require('./lib/pull');
 
 const PORT = Number(process.env.CHAT_PORT) || 47831, HOST = '127.0.0.1';
 const DATA = path.resolve(__dirname, process.env.CHAT_DATA || '.data'), CONFIG = path.join(DATA, 'config.json'), UPLOADS = path.join(DATA, 'uploads'), PUBLIC = path.join(__dirname, 'public');
@@ -220,7 +221,7 @@ const messagesOf = async (sid) => { // 正在執行的看記憶體裡的，其�
   const it = await find(sid); if (!it) return null; const f = await S.load(it.file);
   return { msgs: failed.has(sid) ? f.msgs.concat(failed.get(sid)) : f.msgs, ctx: f.ctx, model: f.model, partial: '', title: it.title, cwd: it.cwd };
 };
-let updating = false;
+let updating = false, pulling = null;
 setInterval(async () => {
   if (!opened || asking || updating || clients.size || Date.now() - seen < (bye > seen - 3000 ? 1500 : 10000)) return;
   const n = busyCount();
@@ -369,6 +370,11 @@ async function route(req, res) {
     const busy = busyCount(); if (busy && !b.force) return send(res, 409, { error: `還有 ${busy} 段對話在執行` });
     try { await respawn(); } catch (err) { return send(res, 500, { error: '沒有重新啟動成功：' + err.message }); }
     send(res, 200, { ok: true, pid: process.pid }); return quit();
+  }
+  if (P === '/api/pull') { // 抓最新：沒給 only 只檢查有沒有新版；給了就更新選的那幾個
+    if (pulling) return send(res, 409, { error: '正在抓取，請等一下' });
+    pulling = (async () => pullAll((await state()).folders, [...agents.values()].filter((a) => a.status !== 'idle').map((a) => a.cwd), __dirname, { only: Array.isArray(b.only) ? b.only.map(String) : null }))().finally(() => { pulling = null; updateAt = 0; checkUpdate(); });
+    try { return send(res, 200, { list: await pulling }); } catch (err) { return send(res, 500, { error: err.message }); }
   }
   if (P === '/api/update') { // 一鍵更新：換好檔案就重新啟動
     if (!update) return send(res, 409, { error: '目前沒有新版' });
