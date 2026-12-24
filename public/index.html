@@ -9,9 +9,9 @@
 </head>
 <body>
 <aside id="side">
-  <div class="top"><b>Claude Chat</b><button id="font" class="ghost" title="字體大小" aria-label="字體大小">Aa</button><button id="theme" class="ghost" title="深色／淺色" aria-label="切換深色或淺色"></button><button id="restart" class="ghost" title="重新啟動 Claude Chat">重啟</button></div>
-  <div class="nw"><button id="new" class="primary"><span data-icon="plus"></span>新對話</button><button id="pull" title="檢查所有專案在 GitHub 上有沒有新版，再選要更新哪些"><span data-icon="pull"></span>抓最新</button></div>
-  <div class="filter"><input id="q" type="search" placeholder="找標題或對話內容…" aria-label="找標題或對話內容"><div class="fr"><select id="folder" aria-label="只看某個專案"></select><button id="multi" title="一次選多段對話來刪除">多選</button></div></div>
+  <div class="top"><b>Claude Chat</b><button id="pull" class="ghost" title="檢查所有專案在 GitHub 上有沒有新版，再選要更新哪些"><span data-icon="pull"></span>抓最新</button><button id="set" class="ghost mdl" title="設定：字體、深淺色、重新啟動、快捷鍵" aria-label="設定" aria-haspopup="true"><span data-icon="gear"></span></button></div>
+  <button id="new" class="primary" title="Alt+N"><span data-icon="plus"></span>新對話</button>
+  <div class="filter"><div class="find"><span data-icon="find"></span><input id="q" type="search" placeholder="找標題或對話內容…" title="Ctrl+K" aria-label="找標題或對話內容"></div><div class="fr"><select id="folder" aria-label="只看某個專案"></select><button id="multi" class="ghost" title="一次選多段對話來刪除">多選</button></div></div>
   <div id="bulk" hidden></div>
   <nav id="list"></nav>
   <div id="update" hidden><button id="doup" class="primary"></button><a id="manup">改用手動下載</a></div>
@@ -25,7 +25,7 @@
     <div id="latest" hidden><button></button></div>
     <div id="menu" role="listbox" hidden></div>
     <div id="chips"></div>
-    <div id="box"><button id="attach" class="ghost" title="附加圖片或檔案（也可以拖進來或 Ctrl+V 貼上）" aria-label="附加檔案"><span data-icon="plus"></span></button><textarea id="ta" rows="1" aria-label="訊息"></textarea><button id="send" aria-label="送出"></button></div>
+    <div id="box"><textarea id="ta" rows="1" aria-label="訊息"></textarea><div id="bar"><button id="attach" class="ghost" title="附加圖片或檔案（也可以拖進來或 Ctrl+V 貼上）" aria-label="附加檔案"><span data-icon="plus"></span></button><div id="opts"></div><button id="send" aria-label="送出"></button></div></div>
     <div id="hint">Enter 送出・Shift+Enter 換行・/ 指令・@ 選檔案・<button id="help" class="ghost">? 全部快捷鍵</button></div>
   </div>
 </main>

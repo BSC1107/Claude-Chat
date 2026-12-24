@@ -7,7 +7,7 @@ function h(tag, props, ...kids) {
   return el;
 }
 // 圖示：同一套線條，跟著文字顏色走
-const ICONS = { pull: '<path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/>', warn: '<path d="M8 3v6.5M8 12.8v.1"/>', minus: '<path d="M4 8h8"/>', plus: '<path d="M8 3v10M3 8h10"/>', up: '<path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/>', down: '<path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/>', stop: '<rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/>', x: '<path d="m4 4 8 8M12 4l-8 8"/>', more: '<path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2.4"/>', menu: '<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>', refresh: '<path d="M13 8a5 5 0 1 1-1.5-3.5L13 6M13 2.5V6H9.5"/>', pin: '<path d="M6 2.5h4M6.5 2.5v4L4.5 9.5h7l-2-3v-4M8 9.5v4"/>', folder: '<path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>', sun: '<circle cx="8" cy="8" r="2.75"/><path d="M8 1.5v1M8 13.5v1M1.5 8h1M13.5 8h1M3.4 3.4l.7.7M11.9 11.9l.7.7M12.6 3.4l-.7.7M4.1 11.9l-.7.7"/>', moon: '<path d="M13.5 9.5A5.75 5.75 0 0 1 6.5 2.5a5.75 5.75 0 1 0 7 7z"/>', caret: '<path d="m4.5 6.5 3.5 3.5 3.5-3.5"/>', check: '<path d="m3 8.5 3.5 3.5L13 4.5"/>', play: '<path d="M5.5 3.5 12 8l-6.5 4.5z" fill="currentColor"/>', ring: '<circle cx="8" cy="8" r="4.5"/>' };
+const ICONS = { gear: '<path d="M2.5 4.5h6M12 4.5h1.5M2.5 11.5H4M7.5 11.5h6"/><circle cx="10.2" cy="4.5" r="1.7"/><circle cx="5.8" cy="11.5" r="1.7"/>', find: '<circle cx="7" cy="7" r="4.25"/><path d="m10.2 10.2 3.3 3.3"/>', shield: '<path d="M8 2 3.5 3.8v3.7c0 3 1.9 5.2 4.5 6.5 2.6-1.3 4.5-3.5 4.5-6.5V3.8z"/>', keys: '<rect x="1.5" y="4" width="13" height="8.5" rx="1.5"/><path d="M4.5 7h.01M8 7h.01M11.5 7h.01M5.5 9.8h5"/>', pull: '<path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/>', warn: '<path d="M8 3v6.5M8 12.8v.1"/>', minus: '<path d="M4 8h8"/>', plus: '<path d="M8 3v10M3 8h10"/>', up: '<path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/>', down: '<path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/>', stop: '<rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/>', x: '<path d="m4 4 8 8M12 4l-8 8"/>', more: '<path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2.4"/>', menu: '<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>', refresh: '<path d="M13 8a5 5 0 1 1-1.5-3.5L13 6M13 2.5V6H9.5"/>', pin: '<path d="M6 2.5h4M6.5 2.5v4L4.5 9.5h7l-2-3v-4M8 9.5v4"/>', folder: '<path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>', sun: '<circle cx="8" cy="8" r="2.75"/><path d="M8 1.5v1M8 13.5v1M1.5 8h1M13.5 8h1M3.4 3.4l.7.7M11.9 11.9l.7.7M12.6 3.4l-.7.7M4.1 11.9l-.7.7"/>', moon: '<path d="M13.5 9.5A5.75 5.75 0 0 1 6.5 2.5a5.75 5.75 0 1 0 7 7z"/>', caret: '<path d="m4.5 6.5 3.5 3.5 3.5-3.5"/>', check: '<path d="m3 8.5 3.5 3.5L13 4.5"/>', play: '<path d="M5.5 3.5 12 8l-6.5 4.5z" fill="currentColor"/>', ring: '<circle cx="8" cy="8" r="4.5"/>' };
 function icon(name) { const t = document.createElement('template'); t.innerHTML = `<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`; return t.content.firstChild; }
 document.querySelectorAll('[data-icon]').forEach((x) => x.replaceWith(icon(x.dataset.icon)));
 let state = null, sel = localStorage.getItem('sel') || '', chat = null, limitN = 150, toastT;
@@ -110,9 +110,16 @@ function zoom(src) { const d = h('dialog', { class: 'zoom', onclick: () => d.clo
 
 // ---------- 訊息 ----------
 const diffBox = (d) => h('pre', { class: 'diff' }, h('div', {}, d.file), d.edits.map(([a, b]) => [a ? a.split('\n').map((x) => h('div', { class: 'd' }, '- ' + x)) : null, b.split('\n').map((x) => h('div', { class: 'i' }, '+ ' + x))]));
+// 收起來時的一句話：改了哪些檔案最重要，其他只說做了幾次
+function stepText(list) {
+  if (list.length === 1) return list[0].t;
+  const of = (re) => list.filter((x) => re.test(x.t)).length, files = [...new Set(list.filter((x) => /^修改 /.test(x.t)).map((x) => x.t.slice(3)))], cmd = of(/^執行指令/), look = of(/^(閱讀|搜尋) /), web = of(/^(上網查|閱讀網頁)/), helper = of(/^找助手/);
+  const known = [files.length && '改了 ' + files.slice(0, 2).join('、') + (files.length > 2 ? ` 等 ${files.length} 個檔案` : ''), cmd && `執行 ${cmd} 個指令`, look && `看了 ${look} 處`, web && `上網查 ${web} 次`, helper && `找助手 ${helper} 次`].filter(Boolean);
+  return known.length ? known.join('・') : `做了 ${list.length} 步・${list[list.length - 1].t}`;
+}
 function stepsNode(list, key) {
-  const last = list[list.length - 1], bad = list.filter((x) => x.err).length;
-  const el = h('details', { class: 'steps', open: openSteps.has(key) }, h('summary', {}, `做了 ${list.length} 步・${last.t}` + (bad ? `（${bad} 步失敗）` : '')),
+  const bad = list.filter((x) => x.err).length;
+  const el = h('details', { class: 'steps', open: openSteps.has(key) }, h('summary', { title: `共 ${list.length} 步，點開看細節` }, icon('caret'), h('span', {}, stepText(list)), bad ? h('span', { class: 'err' }, `${bad} 步失敗`) : null),
     h('div', {}, list.map((m) => m.diff || m.d || m.err ? h('details', {}, h('summary', { class: m.err ? 'err' : '' }, m.t), m.diff ? diffBox(m.diff) : m.d ? h('pre', {}, m.d) : null, m.err ? h('pre', { class: 'err' }, m.err) : null) : h('div', {}, m.t))));
   el.addEventListener('toggle', () => { el.open ? openSteps.add(key) : openSteps.delete(key); }); return el;
 }
@@ -133,7 +140,10 @@ function blocks() { // 連續的工具步驟收成一行
   return out;
 }
 let atEnd = true, below = false, lastKey = ''; const log = $('log'); // below：往上看的時候，下面有新內容
-function drawLatest() { if (atEnd) below = false; const el = $('latest'); el.hidden = atEnd || !sel || !chat; el.firstChild.replaceChildren(icon('down'), below ? '有新內容' : '回到最新'); el.classList.toggle('new', below); }
+function drawLatest() {
+  if (atEnd) below = false; const el = $('latest'), ask = $('pend').childElementCount > 0; el.hidden = atEnd || !sel || !chat; const text = ask ? '有事等你處理' : below ? '有新內容' : '回到最新';
+  if (el._t !== text) { el._t = text; el.firstChild.replaceChildren(icon('down'), text); } el.classList.toggle('new', below && !ask); el.classList.toggle('ask', ask);
+}
 log.addEventListener('scroll', () => { atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40; drawLatest(); drawAsk(); }, { passive: true });
 // 捲到長回覆中間時，上方留著「這是在回哪一句」，點一下回到那句
 let askT = 0; function drawAsk() {
@@ -202,10 +212,10 @@ function card(d) {
     return f;
   }
   const why = h('input', { type: 'text', placeholder: '拒絕的理由或改做什麼（可不填）', autocomplete: 'off' }), plan = d.tool === 'ExitPlanMode';
-  return h('div', { class: 'card perm' + (d.risk ? ' risk' : '') }, d.risk ? h('div', { class: 'rk' }, '高風險：' + d.risk) : null, h('b', {}, plan ? '計畫寫好了，要照這樣做嗎？' : '想要' + d.summary),
+  return h('div', { class: 'card perm' + (d.risk ? ' risk' : '') }, d.risk ? h('div', { class: 'rk' }, '高風險：' + d.risk) : null, h('b', {}, plan ? '計畫寫好了，要照這樣做嗎？' : /^(Bash|PowerShell)$/.test(d.tool) ? '要執行這個指令嗎？' : '想要' + d.summary),
     plan ? md(d.detail, 'plan md') : d.diff ? diffBox(d.diff) : h('pre', {}, d.detail),
-    h('div', { class: 'row' }, h('button', { class: 'primary', 'data-key': d.risk ? null : 'KeyY', title: d.risk ? '高風險操作只能用滑鼠按' : 'Alt+Y', onclick: () => go({ action: 'allow' }) }, '批准'), d.canAlways ? h('button', { 'data-key': 'KeyA', title: 'Alt+A', onclick: () => go({ action: 'always' }) }, '批准，以後同類不用問') : null, h('button', { class: 'danger', 'data-key': 'KeyX', title: 'Alt+X', onclick: () => go({ action: 'deny', message: why.value }) }, '拒絕'), why),
-    h('small', {}, d.risk ? '高風險操作請看清楚，用滑鼠按批准・Alt+X 拒絕' : `Alt+Y 批准${d.canAlways ? '・Alt+A 以後都批准' : ''}・Alt+X 拒絕`));
+    h('div', { class: 'row' }, h('button', { class: 'primary', 'data-key': d.risk ? null : 'KeyY', title: d.risk ? '高風險操作只能用滑鼠按' : 'Alt+Y', onclick: () => go({ action: 'allow' }) }, '批准', d.risk ? null : h('kbd', {}, 'Alt+Y')), d.canAlways ? h('button', { 'data-key': 'KeyA', title: 'Alt+A', onclick: () => go({ action: 'always' }) }, '以後同類都批准', h('kbd', {}, 'Alt+A')) : null, h('button', { class: 'danger', 'data-key': 'KeyX', title: 'Alt+X', onclick: () => go({ action: 'deny', message: why.value }) }, '拒絕', h('kbd', {}, 'Alt+X')), why),
+    d.risk ? h('small', {}, '請看清楚再決定。高風險操作只能用滑鼠按批准。') : null);
 }
 // 批准快捷鍵：按畫面上第一張卡片的按鈕。剛跳出來半秒內不算，免得按到還沒看到的
 let pendAt = 0;
@@ -216,25 +226,31 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- 畫面 ----------
+// 清單分組：執行中 → 釘選 → 依日期
+function groupOf(s) {
+  if (s.status === 'working') return '執行中'; if (s.pin) return '釘選';
+  const d = new Date(); d.setHours(0, 0, 0, 0); const day = Math.ceil((d - s.ts) / 86400000); return day <= 0 ? '今天' : day === 1 ? '昨天' : day <= 7 ? '7 天內' : day <= 30 ? '30 天內' : '更早';
+}
 const popped = new Set(), justDone = (s) => unread.has(s.sid) && !busy(s); // 做完了、還沒點開看的；popped：已經跳出來過，重畫時不再播動畫
 const waitText = (s) => { const d = state.decisions.find((x) => x.sid === s.sid); return !d ? '等你批准' : d.kind === 'question' ? '等你回答問題' : `等你批准：${d.summary}`; }; // 清單上直接看得到在等什麼
 function drawSide() {
   const q = $('q').value.trim().toLowerCase(), f = $('folder').value, el = $('folder'), sig = state.folders.join('|');
   if (el._s !== sig) { el._s = sig; el.replaceChildren(h('option', { value: '' }, '所有專案'), ...state.folders.map((p) => h('option', { value: p, title: p }, base(p)))); el.value = state.folders.includes(f) ? f : ''; }
-  const inF = (s) => !el.value || s.cwd === el.value, hit = state.sessions.filter((s) => inF(s) && (!q || (s.title + ' ' + s.cwd).toLowerCase().includes(q))).sort((a, b) => b.pin - a.pin), me = cur(), wait = state.sessions.filter((s) => s !== me && s.status === 'waiting'), done = state.sessions.filter((s) => s !== me && justDone(s)), top = [me, ...wait, ...done].filter(Boolean), others = hit.filter((s) => !top.includes(s)), rows = others.slice(0, 200), rest = others.length; // 正在用的、等你處理的、剛做完還沒看的固定在最上面，不受搜尋和專案篩選影響
+  const inF = (s) => !el.value || s.cwd === el.value, hit = state.sessions.filter((s) => inF(s) && (!q || (s.title + ' ' + s.cwd).toLowerCase().includes(q))).sort((a, b) => (b.status === 'working') - (a.status === 'working') || b.pin - a.pin), me = cur(), wait = state.sessions.filter((s) => s !== me && s.status === 'waiting'), done = state.sessions.filter((s) => s !== me && justDone(s)), top = [me, ...wait, ...done].filter(Boolean), others = hit.filter((s) => !top.includes(s)), rows = others.slice(0, 200), rest = others.length; // 正在用的、等你處理的、剛做完還沒看的固定在最上面，不受搜尋和專案篩選影響
   const deep = q && found.q === q ? found.list.map((x) => ({ x, s: state.sessions.find((s) => s.sid === x.sid) })).filter((y) => y.s && inF(y.s) && !hit.includes(y.s)) : [];
   for (const id of picked) if (!state.sessions.some((s) => s.sid === id)) picked.delete(id);
-  drawBulk([...hit.filter((s) => top.includes(s)), ...rows]); document.body.classList.toggle('attn', wait.length + done.length > 0); const s2 = JSON.stringify([picking && [...picked], sel, hit.length, [...top, ...rows].map((s) => [s.status === 'waiting' && waitText(s), s.sid, s.title, s.status, ago(s.ts), s.elsewhere, s.pin, unread.has(s.sid)]), found.busy, deep.map((y) => y.x)]);
+  drawBulk([...hit.filter((s) => top.includes(s)), ...rows]); document.body.classList.toggle('attn', wait.length + done.length > 0); const s2 = JSON.stringify([picking && [...picked], sel, hit.length, [...top, ...rows].map((s) => [s.status === 'waiting' && waitText(s), groupOf(s), s.sid, s.title, s.status, ago(s.ts), s.elsewhere, s.pin, unread.has(s.sid)]), found.busy, deep.map((y) => y.x)]);
   const pickOne = (s) => { if (busy(s)) return toast('這段對話還在執行，不能刪'); picked.has(s.sid) ? picked.delete(s.sid) : picked.add(s.sid); drawSide(); };
   const row = (s, snip, x) => h('div', { class: 'itw' + (s.status === 'waiting' ? ' wait' : s !== me && justDone(s) ? ' done' : '') + (s !== me && top.includes(s) && !popped.has(s.sid + s.status) ? ' in' : '') }, picking ? h('input', { type: 'checkbox', 'aria-label': '選取 ' + s.title, checked: picked.has(s.sid), onclick: (e) => { e.preventDefault(); setTimeout(() => pickOne(s)); } }) : null, itemOf(s, snip, x), picking ? null : h('button', { class: 'mo ghost', title: '更多操作', 'aria-label': '更多操作：' + s.title, onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); more(s, r.left, r.bottom + 2); } }, icon('more')));
-  const itemOf = (s, snip, x) => h('button', { class: 'it' + (s.sid === sel ? ' on' : ''), title: s.title + '\n' + s.cwd, onclick: () => (picking ? pickOne(s) : select(s.sid, x && { sid: s.sid, ts: x.ts, r: x.r, q })), oncontextmenu: (e) => { e.preventDefault(); more(s, e.clientX, e.clientY); } }, h('i', { class: 'dot ' + (unread.has(s.sid) && s.status !== 'working' && s.status !== 'waiting' ? 'new' : s.status) }), h('b', {}, s.pin ? icon('pin') : null, s.title), snip ? h('small', { class: 'sn' }, snip) : h('small', {}, s.status === 'waiting' ? waitText(s) : `${base(s.cwd)}・${s.status === 'working' ? '執行中' : s !== me && justDone(s) ? '已完成，點一下看回覆' : s.elsewhere ? '開在終端機' : ago(s.ts)}`));
-  if ($('list')._s !== s2) { $('list')._s = s2; $('list').replaceChildren(top.length ? h('div', { class: 'now' }, me ? [h('div', { class: 'sec' }, '正在使用'), row(me)] : null, wait.length ? [h('div', { class: 'sec warn' }, `等你處理（${wait.length}）`), wait.map((s) => row(s))] : null, done.length ? [h('div', { class: 'sec ok' }, `剛完成（${done.length}）`), done.map((s) => row(s))] : null) : '', ...rows.map((s) => row(s)), ...(deep.length ? [h('div', { class: 'sec' }, '對話內容有提到'), ...deep.map((y) => row(y.s, y.x.snip, y.x))] : []), found.busy ? h('div', { class: 'sec' }, '正在找對話內容…') : q && !hit.length && !deep.length ? h('div', { class: 'sec' }, '找不到符合的對話') : !q && !state.sessions.length ? h('div', { class: 'sec' }, '還沒有對話，在右邊輸入就能開始') : '', rest > rows.length ? h('div', { class: 'more' }, `還有 ${rest - rows.length} 段，用搜尋找`) : ''); }
+  const itemOf = (s, snip, x) => h('button', { class: 'it' + (s.sid === sel ? ' on' : ''), title: s.title + '\n' + s.cwd, onclick: () => (picking ? pickOne(s) : select(s.sid, x && { sid: s.sid, ts: x.ts, r: x.r, q })), oncontextmenu: (e) => { e.preventDefault(); more(s, e.clientX, e.clientY); } }, h('i', { class: 'dot ' + (unread.has(s.sid) && s.status !== 'working' && s.status !== 'waiting' ? 'new' : s.status) }), h('b', {}, s.pin ? icon('pin') : null, s.title), snip ? h('small', { class: 'sn' }, snip) : h('small', { 'data-act': s.status === 'working' ? s.sid : null }, s.status === 'waiting' ? waitText(s) : `${base(s.cwd)}・${s.status === 'working' ? '執行中' : s !== me && justDone(s) ? '已完成，點一下看回覆' : s.elsewhere ? '開在終端機' : ago(s.ts)}`));
+  if ($('list')._s !== s2) { $('list')._s = s2; $('list').replaceChildren(top.length ? h('div', { class: 'now' }, me ? [h('div', { class: 'sec' }, '正在使用'), row(me)] : null, wait.length ? [h('div', { class: 'sec warn' }, `等你處理（${wait.length}）`), wait.map((s) => row(s))] : null, done.length ? [h('div', { class: 'sec ok' }, `剛完成（${done.length}）`), done.map((s) => row(s))] : null) : '', ...rows.flatMap((s, i) => (!q && (i === 0 || groupOf(rows[i - 1]) !== groupOf(s)) ? [h('div', { class: 'sec' }, groupOf(s)), row(s)] : [row(s)])), ...(deep.length ? [h('div', { class: 'sec' }, '對話內容有提到'), ...deep.map((y) => row(y.s, y.x.snip, y.x))] : []), found.busy ? h('div', { class: 'sec' }, '正在找對話內容…') : q && !hit.length && !deep.length ? h('div', { class: 'sec' }, '找不到符合的對話') : !q && !state.sessions.length ? h('div', { class: 'sec' }, '還沒有對話，在右邊輸入就能開始') : '', rest > rows.length ? h('div', { class: 'more' }, `還有 ${rest - rows.length} 段，用搜尋找`) : ''); }
+  for (const el of $('list').querySelectorAll('[data-act]')) { const s = state.sessions.find((x) => x.sid === el.dataset.act), t = s && `${base(s.cwd)}・${s.activity || '執行中'}`; if (t && el.textContent !== t) el.textContent = t; } // 只換字、不重畫，按到一半才不會落空
   popped.clear(); top.forEach((s) => popped.add(s.sid + s.status));
   const U = state.update; $('update').hidden = !U; if (U && $('update')._v !== U.version) { $('update')._v = U.version; $('manup').href = U.url; $('manup').title = '下載後解壓縮，蓋過原本的資料夾，再點 start.cmd'; $('doup').title = `目前是 ${state.version}`; $('doup').textContent = `更新到 ${U.version}`; }
   const L = state.limits, s3 = JSON.stringify([L, Math.floor(Date.now() / 60000)]); if ($('limits')._s === s3) return; $('limits')._s = s3;
   if (!L.ts) return $('limits').replaceChildren(h('span', {}, '正在查剩餘額度…'));
   $('limits').replaceChildren(h('div', { class: 'lh' }, h('span', {}, '剩餘額度'), h('button', { class: 'ghost', title: `${ago(L.ts)}更新，點一下重新查`, 'aria-label': '重新查額度', onclick: () => act(() => post('/api/limits', {})) }, icon('refresh'))),
-    ...L.items.map((x) => h('div', { class: x.left < 15 ? 'low' : x.left < 40 ? 'mid' : '' }, h('div', { class: 'lr' }, h('span', {}, x.label, ' ', h('b', {}, x.left + '%')), h('span', {}, until(x.resets))), h('div', { class: 'bar' }, h('i', { style: `width:${x.left}%` })))), L.note ? h('span', {}, L.note) : '', L.extra ? h('span', {}, L.extra) : '');
+    ...L.items.map((x) => h('div', { class: x.left < 15 ? 'low' : x.left < 40 ? 'mid' : '' }, h('div', { class: 'lr' }, h('span', {}, x.label), h('b', {}, x.left + '%')), h('div', { class: 'bar' }, h('i', { style: `width:${x.left}%` })), h('span', {}, until(x.resets)))), L.note ? h('span', { class: 'all' }, L.note) : '', L.extra ? h('span', { class: 'all' }, L.extra) : '');
 }
 function until(t) { // 距離重置還有多久
   const m = Math.round((new Date(t) - Date.now()) / 60000); if (!t || !(m > 0)) return '';
@@ -277,12 +293,21 @@ function more(s, x, y) {
     it('刪除…', async () => { if (await confirmBox(`要刪除「${clip(s.title, 40)}」嗎？會移到資源回收筒，終端機也會看不到這段對話。`, '刪除')) act(async () => { await post('/api/delete', { sid: s.sid }); if (sel === s.sid) select(''); toast('已移到資源回收筒'); load(); }); }, 'danger'));
   document.body.append(p); p.style.left = Math.max(6, Math.min(x, innerWidth - p.offsetWidth - 6)) + 'px'; p.style.top = Math.max(6, Math.min(y, innerHeight - p.offsetHeight - 6)) + 'px'; p.firstChild.focus();
 }
+// 從按鈕打開的選單：再按一次關掉；下面放不下就往上開
+function openPop(from, cls, fill) {
+  const old = document.querySelector('.pop'), again = old && old._from && old._from.id === from.id; document.querySelectorAll('.pop').forEach((p) => p.remove()); if (again) return null;
+  popFrom = from; const p = h('div', { class: 'pop ' + cls }); p._from = from; fill(p, () => p.remove()); document.body.append(p); placePop(p); (p.querySelector('[aria-pressed=true]') || p.querySelector('button')).focus(); return p;
+}
+function placePop(p) {
+  const r = p._from.getBoundingClientRect(), below = innerHeight - r.bottom - 12, above = r.top - 12; p.style.maxHeight = ''; const up = p.offsetHeight > below && above > below; p.style.maxHeight = (up ? above : below) + 'px';
+  p.style.left = Math.max(6, Math.min(r.left, innerWidth - p.offsetWidth - 6)) + 'px'; p.style.top = up ? 'auto' : r.bottom + 4 + 'px'; p.style.bottom = up ? innerHeight - r.top + 4 + 'px' : 'auto';
+}
 // 選單：上下鍵移動，Esc 關掉後回到原本的地方
 let popFrom = null;
 document.addEventListener('keydown', (e) => {
   const p = document.querySelector('.pop'); if (!p) return;
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const b = [...p.querySelectorAll('button, summary')].filter((x) => x.checkVisibility()), i = b.indexOf(document.activeElement); b[(i + (e.key === 'ArrowDown' ? 1 : b.length - 1) + (i < 0 && e.key === 'ArrowUp' ? 1 : 0)) % b.length].focus(); }
-  else if (e.key === 'Escape') { e.preventDefault(); const f = popFrom && popFrom.isConnected ? popFrom : document.querySelector('.mdl'); if (f) f.focus(); }
+  else if (e.key === 'Escape') { e.preventDefault(); const f = popFrom && popFrom.isConnected ? popFrom : popFrom && popFrom.id ? $(popFrom.id) : null; (f || $('ta')).focus(); }
 });
 $('scrim').onclick = () => document.body.classList.remove('nav');
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.pop, .mdl')) document.querySelectorAll('.pop').forEach((p) => p.remove()); });
@@ -297,8 +322,7 @@ async function setPref(k, v) {
 }
 const effortsOf = (id) => { const lv = (state.models.find((x) => x.id === id) || {}).efforts; return state.efforts.filter((x) => !x.id || !lv || lv.includes(x.id)); }; // 有的模型沒有思考程度可以選，或少幾級
 function modelMenu(from) { // 模型和思考程度放在同一個選單，選完不會關掉，可以接著選另一項
-  if (document.querySelector('.pop.mm')) return document.querySelector('.pop.mm').remove();
-  document.querySelectorAll('.pop').forEach((p) => p.remove()); popFrom = from; const r = from.getBoundingClientRect(), sid = sel, p = h('div', { class: 'pop mm' });
+  const sid = sel; openPop(from, 'mm', (p) => {
   const fill = (focus) => {
     const c = cur() || fresh, open = !!p.querySelector('details[open]'), it = (k, x, v) => h('button', { type: 'button', 'data-v': k + x.id, 'aria-pressed': String(x.id === v), onclick: async () => { await setPref(k, x.id); if (p.isConnected && sel === sid) fill(k + x.id); else p.remove(); } }, x.id === v ? icon('check') : h('i', { class: 'ic' }), x.label);
     const now = state.models.filter((x) => x.latest !== false), old = state.models.filter((x) => x.latest === false), ef = effortsOf(c.model);
@@ -307,17 +331,28 @@ function modelMenu(from) { // 模型和思考程度放在同一個選單，選�
       ...(ef.length > 1 ? [h('div', { class: 'sec' }, '思考程度'), h('div', { class: 'eff' }, ef.map((x) => h('button', { type: 'button', 'data-v': 'effort' + x.id, 'aria-pressed': String(x.id === c.effort), onclick: async () => { await setPref('effort', x.id); if (p.isConnected && sel === sid) fill('effort' + x.id); else p.remove(); } }, x.label.replace('思考：', '')))), h('small', {}, '越高想得越仔細，也越慢、越花額度')] : [h('small', {}, '這個模型不能調整思考程度')]));
     const b = [...p.querySelectorAll('button')].find((x) => x.dataset.v === focus); if (b) b.focus();
   };
-  fill(); document.body.append(p); p.style.left = Math.max(6, Math.min(r.right - p.offsetWidth, innerWidth - p.offsetWidth - 6)) + 'px'; p.style.top = r.bottom + 4 + 'px'; p.style.maxHeight = innerHeight - r.bottom - 12 + 'px'; p.querySelector('[aria-pressed=true]').focus();
+  fill(); });
 }
-function drawHead() {
+const MODE_NOTE = { default: '改檔案、跑指令前先問你', acceptEdits: '改檔案自己決定，其他先問你', plan: '只研究和寫計畫，你核准後才動手', auto: '自己判斷，有風險才問你' };
+function modeMenu(from) {
+  openPop(from, 'mm', (p, close) => {
+    const now = (cur() || fresh).mode;
+    p.append(h('div', { class: 'sec' }, '授權：動手前要不要先問你'), ...state.modes.map((x) => h('button', { type: 'button', class: 'two', 'aria-pressed': String(x.id === now), onclick: () => { close(); setPref('mode', x.id); $('ta').focus(); } }, x.id === now ? icon('check') : h('i', { class: 'ic' }), h('span', {}, x.label, h('small', {}, MODE_NOTE[x.id] || '')))));
+  });
+}
+function drawHead() { // 上面是標題；授權、模型、長度放在輸入框裡，和要說的話在一起
   const s = cur(), p = s || fresh, sig = JSON.stringify([sel, s && [s.title, s.cwd, s.mode, s.model, s.effort, s.modelUsed, s.elsewhere, s.gone], fresh.mode, fresh.model, fresh.effort, state.models, s && chat && [chat.ctx, chat.win]]);
   if ($('head')._s === sig) return; $('head')._s = sig;
-  const set = setPref;
-  const opt = (x, v) => h('option', { value: x.id, selected: x.id === v }, x.label);
-  const opts = (list, v) => list.map((x) => opt(x, v));
-  const pick = (label, list, v, k) => h('select', { 'aria-label': label, title: label, onchange: (e) => set(k, e.target.value) }, opts(list, v));
-  const model = state.models.find((x) => x.id === p.model), eff = effortsOf(p.model).length > 1 && state.efforts.find((x) => x.id === p.effort);
-  $('head').replaceChildren(h('button', { class: 'ghost navb', title: '對話清單', 'aria-label': '打開對話清單', onclick: () => { document.body.classList.add('nav'); $('q').focus(); } }, icon('menu')), h('div', { class: 'ti' }, h('b', {}, s ? s.title : '新對話'), s ? h('small', { title: s.cwd }, s.cwd + (s.modelUsed ? '・' + s.modelUsed : '') + (s.gone ? '・資料夾已不在，只能看紀錄' : s.elsewhere ? '・正開在終端機' : '')) : ''), s && s.gone ? h('button', { class: 'primary', onclick: () => relink(s) }, '資料夾搬家了？重新指定') : '', s && !s.gone && chat && chat.ctx >= 1000 ? h('button', { class: 'ctx ghost' + (chat.ctx > 200000 || (chat.win && chat.ctx / chat.win > 0.7) ? ' hot' : ''), title: `這段對話目前的長度：${chat.ctx.toLocaleString()} token${chat.win ? `，上限 ${kilo(chat.win)}` : ''}。越長，每次回覆用的額度越多。點一下可以壓縮`, onclick: compact }, `長度 ${kilo(chat.ctx)}${chat.win ? `（${Math.round(chat.ctx / chat.win * 100)}%）` : ''}`) : '', pick('授權：動手前要不要先問你', state.modes.map((x) => ({ ...x, label: '授權：' + x.label })), p.mode, 'mode'), h('button', { class: 'ghost mdl', title: '換模型和思考程度', 'aria-haspopup': 'true', onclick: (e) => modelMenu(e.currentTarget) }, h('span', {}, (model ? model.label : p.model) + (eff && eff.id ? '・' + eff.label : '')), icon('caret')), s ? h('button', { class: 'ghost', title: '更多操作', 'aria-label': '更多操作', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); more(cur(), r.right - 210, r.bottom + 4); } }, icon('more')) : '');
+  const model = state.models.find((x) => x.id === p.model), eff = effortsOf(p.model).length > 1 && state.efforts.find((x) => x.id === p.effort), mode = state.modes.find((x) => x.id === p.mode), note = s && (s.gone ? '資料夾已不在，只能看紀錄' : s.elsewhere ? '正開在終端機' : '');
+  $('head').replaceChildren(h('button', { class: 'ghost navb', title: '對話清單', 'aria-label': '打開對話清單', onclick: () => { document.body.classList.add('nav'); $('q').focus(); } }, icon('menu')),
+    h('div', { class: 'ti' }, h('b', { title: s ? s.title : null }, s ? s.title : '新對話'), s ? h('div', { class: 'where' }, s.gone ? h('span', { title: s.cwd }, base(s.cwd)) : h('button', { class: 'ghost', title: '開啟資料夾：' + s.cwd, onclick: () => act(() => post('/api/open', { sid: s.sid })) }, icon('folder'), h('span', {}, base(s.cwd))), note ? h('small', {}, note) : '') : ''),
+    s && s.gone ? h('button', { class: 'primary', onclick: () => relink(s) }, '資料夾搬家了？重新指定') : '',
+    s ? h('button', { class: 'ghost', title: '更多操作', 'aria-label': '更多操作', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); more(cur(), r.right - 210, r.bottom + 4); } }, icon('more')) : '');
+  const long = s && !s.gone && chat && chat.ctx >= 1000, full = long && chat.win ? Math.round(chat.ctx / chat.win * 100) : 0;
+  $('opts').replaceChildren(...(s && s.gone ? [] : [
+    h('button', { id: 'omode', class: 'ghost mdl', title: '授權：動手前要不要先問你（Shift+Tab 切換）', 'aria-haspopup': 'true', onclick: (e) => modeMenu(e.currentTarget) }, icon('shield'), h('span', {}, mode ? mode.label : p.mode), icon('caret')),
+    h('button', { id: 'omodel', class: 'ghost mdl', title: '換模型和思考程度' + (s && s.modelUsed ? '（上次用的是 ' + s.modelUsed + '）' : ''), 'aria-haspopup': 'true', onclick: (e) => modelMenu(e.currentTarget) }, h('span', {}, (model ? model.label : p.model) + (eff && eff.id ? '・' + eff.label : '')), icon('caret')),
+    long ? h('button', { class: 'ctx ghost' + (chat.ctx > 200000 || full > 70 ? ' hot' : ''), title: `這段對話目前的長度：${chat.ctx.toLocaleString()} token${chat.win ? `，上限 ${kilo(chat.win)}` : ''}。越長，每次回覆用的額度越多。點一下可以壓縮`, onclick: compact }, `長度 ${kilo(chat.ctx)}${full ? `（${full}%）` : ''}`) : ''].filter(Boolean)));
 }
 function drawFoot() {
   const s = cur(), ta = $('ta'), d = draft(), b = busy(s), empty = !ta.value.trim() && !d.imgs.length && !d.files.length, stop = b && empty;
@@ -327,9 +362,19 @@ function drawFoot() {
 function drawPend() {
   const mine = state.decisions.filter((d) => d.sid === sel), sig = mine.map((d) => d.id).join(), s = cur();
   if ($('pend')._s !== sig + sel) { $('pend')._s = sig + sel; pendAt = Date.now(); $('pend').replaceChildren(...mine.map(card)); if (mine.length) atEnd = true; }
-  const td = (s && busy(s) && s.todos) || [], mark = { completed: 'check', in_progress: 'play' };
-  $('prog').replaceChildren(...(s && s.status === 'working' ? [h('div', {}, (s.activity || '執行中') + '…'.repeat(/…$/.test(s.activity) ? 0 : 1))] : []), ...(td.length ? [h('ul', {}, td.map((t) => h('li', { class: t.s }, icon(mark[t.s] || 'ring'), h('span', {}, t.t))))] : [])); toEnd();
+  const td = (s && busy(s) && s.todos) || [], mark = { completed: 'check', in_progress: 'play' }, on = !!s && s.status === 'working', psig = JSON.stringify([sel, on, on && s.activity, td]);
+  if ($('prog')._s !== psig) { // 沒變就不重畫，轉圈的動畫才不會一直從頭
+    $('prog')._s = psig; const did = td.filter((t) => t.s === 'completed').length;
+    $('prog').replaceChildren(...(on ? [h('div', { class: 'run' }, h('i', { class: 'spin' }), h('span', {}, s.activity || '執行中'), h('time', {}))] : []), ...(td.length ? [h('div', { class: 'sec' }, `進度 ${did} / ${td.length}`), h('ul', {}, td.map((t) => h('li', { class: t.s }, icon(mark[t.s] || 'ring'), h('span', {}, t.t))))] : []));
+  }
+  tick(); drawLatest(); toEnd();
 }
+// 這次做了多久：從你最後一句話開始算
+function tick() {
+  const el = document.querySelector('#prog .run time'), u = el && chat && chat.msgs.findLast((m) => m.r === 'u'), n = u && Math.floor((Date.now() - new Date(u.ts)) / 1000); if (!el) return;
+  const t = !(n >= 0) ? '' : n < 60 ? `${n} 秒` : n < 3600 ? `${Math.floor(n / 60)} 分 ${n % 60} 秒` : `${Math.floor(n / 3600)} 小時 ${Math.floor(n % 3600 / 60)} 分`; if (el.textContent !== t) el.textContent = t;
+}
+setInterval(tick, 1000);
 function draw() { if (!state) return; document.body.classList.toggle('fresh', !sel); drawSide(); drawHead(); if (!sel) drawMsgs(); drawFoot(); drawPend(); const n = state.decisions.length + unread.size; document.title = (n ? `(${n}) ` : '') + 'Claude Chat'; }
 function chips() {
   const d = draft(), rm = (l, i) => h('button', { class: 'ghost', title: '移除', 'aria-label': '移除', onclick: () => { l.splice(i, 1); chips(); } }, icon('x'));
@@ -416,7 +461,7 @@ $('ta').addEventListener('keydown', (e) => {
   if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && !e.altKey && recall(e.key === 'ArrowUp' ? 1 : -1)) return e.preventDefault();
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
   else if (e.key === 'Escape' && busy(s)) { e.preventDefault(); stop(); }
-  else if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); const m = $('head').querySelector('select'), n = (m.selectedIndex + 1) % m.options.length; m.selectedIndex = n; m.dispatchEvent(new Event('change')); }
+  else if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); const l = state.modes, i = l.findIndex((x) => x.id === (s || fresh).mode); if (!(s && s.gone)) setPref('mode', l[(i + 1) % l.length].id); }
   else if (e.key === 'Backspace' && ta.selectionStart === ta.selectionEnd) { const r = pasteAt(ta, ta.selectionStart, true); if (r) ta.setSelectionRange(r.s, r.e); }
 });
 $('send').onclick = () => ($('send').classList.contains('stop') ? stop() : submit());
@@ -426,8 +471,8 @@ $('main').addEventListener('dragleave', (e) => { if (!$('main').contains(e.relat
 $('main').addEventListener('drop', (e) => { $('main').classList.remove('drop'); if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } });
 $('new').onclick = () => { const s = cur(); if (s && !s.gone) fresh.cwd = s.cwd; select(''); };
 $('q').oninput = deepFind; $('folder').onchange = () => drawSide();
-const light = (on) => { document.documentElement.classList.toggle('light', on); localStorage.setItem('light', on ? '1' : ''); $('theme').replaceChildren(icon(on ? 'moon' : 'sun')); };
-light(localStorage.getItem('light') === null ? matchMedia('(prefers-color-scheme: light)').matches : !!localStorage.getItem('light')); $('theme').onclick = () => light(!document.documentElement.classList.contains('light'));
+const light = (on) => { document.documentElement.classList.toggle('light', on); localStorage.setItem('light', on ? '1' : ''); };
+light(localStorage.getItem('light') === null ? matchMedia('(prefers-color-scheme: light)').matches : !!localStorage.getItem('light'));
 // 關視窗就是結束程式：跟程式說一聲，它才不用等很久；還有對話在執行時，它會跳出視窗問要不要中斷
 addEventListener('pagehide', () => { navigator.sendBeacon('/api/bye', new Blob(['{}'], { type: 'application/json' })); });
 // 抓最新：先檢查所有專案，勾選後才更新。取消勾選的會記住，下次預設不勾
@@ -469,19 +514,19 @@ $('pull').onclick = async () => {
   go.onclick = async () => {
     const pick = chosen(), all = ready(), seen = all.map((x) => x.dir); store('pullNo', JSON.stringify([...no.filter((p) => !seen.includes(p)), ...all.filter((x) => !pick.includes(x) && !x.big).map((x) => x.dir)]));
     go.disabled = close.disabled = true; body.querySelectorAll('input, .lg button').forEach((x) => { x.disabled = true; }); go.textContent = '更新中…';
-    try { const r = (await post('/api/pull', { only: pick.map((x) => x.dir) })).list, ok = r.filter((x) => x.status === 'updated').length; title.textContent = ok === r.length ? `更新好了，共 ${ok} 個專案` : `更新了 ${ok} 個，${r.length - ok} 個沒有更新`; body.replaceChildren(h('table', {}, r.map(line))); go.remove(); if (r.some((x) => x.self)) close.before(h('button', { class: 'primary', onclick: () => { d.close(); $('restart').click(); } }, '重新啟動 Claude Chat')); close.textContent = '知道了'; }
+    try { const r = (await post('/api/pull', { only: pick.map((x) => x.dir) })).list, ok = r.filter((x) => x.status === 'updated').length; title.textContent = ok === r.length ? `更新好了，共 ${ok} 個專案` : `更新了 ${ok} 個，${r.length - ok} 個沒有更新`; body.replaceChildren(h('table', {}, r.map(line))); go.remove(); if (r.some((x) => x.self)) close.before(h('button', { class: 'primary', onclick: () => { d.close(); restart(); } }, '重新啟動 Claude Chat')); close.textContent = '知道了'; }
     catch (e) { title.textContent = '沒有更新成功：' + e.message; go.remove(); close.textContent = '知道了'; }
     close.disabled = false;
   };
   d = h('dialog', { class: 'pulls' }, title, body, h('div', { class: 'row' }, close, go)); show();
   d.addEventListener('cancel', (e) => { if (close.disabled) e.preventDefault(); }); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
 };
-$('restart').onclick = async () => {
+async function restart() {
   const n = state ? state.sessions.filter(busy).length : 0; if (!(await confirmBox(n ? `還有 ${n} 段對話在執行，重新啟動會中斷它們。` : '要重新啟動 Claude Chat 嗎？對話紀錄都會留著。', '重新啟動'))) return;
   act(async () => {
     const { pid } = await post('/api/restart', { force: true }); await comeBack(pid);
   });
-};
+}
 async function comeBack(pid) { // 等新的程式起來，再重新載入畫面
   es.close(); toast('重新啟動中…');
   for (let i = 0; i < 60; i++) { await new Promise((r) => setTimeout(r, 300)); try { const s = await (await fetch('/api/state')).json(); if (s.pid !== pid) return location.reload(); } catch { /* 還沒起來 */ } }
@@ -494,14 +539,18 @@ $('doup').onclick = async () => {
 };
 // 字體大小：只放大對話、清單和輸入框
 const zoomTo = (z) => { z = Math.min(160, Math.max(80, z)); document.documentElement.style.setProperty('--z', z / 100); store('zoom', z); grow(); return z; }; let zoomNow = zoomTo(Number(localStorage.getItem('zoom')) || 100);
-$('font').onclick = (e) => {
-  document.querySelectorAll('.pop').forEach((p) => p.remove()); const r = e.currentTarget.getBoundingClientRect(), v = h('button', { title: '回到 100%', onclick: () => set(100) }, zoomNow + '%'), set = (z) => { zoomNow = zoomTo(z); v.textContent = zoomNow + '%'; };
-  const p = h('div', { class: 'pop fz' }, h('button', { 'aria-label': '縮小', onclick: () => set(zoomNow - 10) }, 'A−'), v, h('button', { 'aria-label': '放大', onclick: () => set(zoomNow + 10) }, 'A＋')); document.body.append(p); p.style.left = r.left - 40 + 'px'; p.style.top = r.bottom + 4 + 'px';
-};
+$('set').onclick = (e) => openPop(e.currentTarget, 'mm', (p, close) => {
+  const size = h('button', { type: 'button', title: '回到 100%', onclick: () => set(100) }, zoomNow + '%'), set = (z) => { zoomNow = zoomTo(z); size.textContent = zoomNow + '%'; };
+  const looks = [['淺色', true], ['深色', false]].map(([t, on]) => h('button', { type: 'button', onclick: () => { light(on); mark(); } }, t)), mark = () => looks.forEach((b, i) => b.setAttribute('aria-pressed', String((i === 0) === document.documentElement.classList.contains('light')))); mark();
+  p.append(h('div', { class: 'sec' }, '字體大小'), h('div', { class: 'eff' }, h('button', { type: 'button', 'aria-label': '縮小', onclick: () => set(zoomNow - 10) }, 'A−'), size, h('button', { type: 'button', 'aria-label': '放大', onclick: () => set(zoomNow + 10) }, 'A＋')),
+    h('div', { class: 'sec' }, '畫面'), h('div', { class: 'eff' }, looks), h('hr', {}),
+    h('button', { type: 'button', onclick: () => { close(); help(); } }, icon('keys'), '快捷鍵'), h('button', { type: 'button', onclick: () => { close(); restart(); } }, icon('refresh'), '重新啟動'), h('small', {}, 'Claude Chat ' + ((state && state.version) || '')));
+});
 // 快捷鍵說明
-const KEYS = [['Enter', '送出'], ['Shift+Enter', '換行'], ['/', '選指令'], ['@', '選專案裡的檔案'], ['↑ / ↓', '叫回之前說過的話（輸入框是空的時候）'], ['Shift+Tab', '切換授權'], ['Esc', '叫停'], ['Alt+N', '開新對話'], ['Alt+Y', '批准'], ['Alt+A', '批准，以後同類不用問'], ['Alt+X', '拒絕'], ['Ctrl+V', '貼上文字、圖片或檔案'], ['?', '打開這份說明（游標不在輸入框時）']];
+const KEYS = [['Enter', '送出'], ['Shift+Enter', '換行'], ['/', '選指令'], ['@', '選專案裡的檔案'], ['↑ / ↓', '叫回之前說過的話（輸入框是空的時候）'], ['Shift+Tab', '切換授權'], ['Esc', '叫停'], ['Alt+N', '開新對話'], ['Ctrl+K', '找對話'], ['Alt+Y', '批准'], ['Alt+A', '批准，以後同類不用問'], ['Alt+X', '拒絕'], ['Ctrl+V', '貼上文字、圖片或檔案'], ['?', '打開這份說明（游標不在輸入框時）']];
 function help() { const d = h('dialog', { onclick: (e) => { if (e.target === d) d.close(); } }, h('b', {}, '快捷鍵'), h('table', { class: 'keys' }, KEYS.map(([k, t]) => h('tr', {}, h('td', {}, h('kbd', {}, k)), h('td', {}, t)))), h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => d.close() }, '關閉'))); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal(); }
 $('help').onclick = help;
+document.addEventListener('keydown', (e) => { if (e.ctrlKey && !e.altKey && !e.shiftKey && e.code === 'KeyK' && !document.querySelector('dialog[open]')) { e.preventDefault(); if (matchMedia('(max-width: 760px)').matches) document.body.classList.add('nav'); $('q').focus(); $('q').select(); } });
 document.addEventListener('keydown', (e) => { if (e.key === '?' && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !document.querySelector('dialog[open]')) { e.preventDefault(); help(); } });
 
 // ---------- 即時更新 ----------
