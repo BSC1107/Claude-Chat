@@ -376,6 +376,20 @@ const light = (on) => { document.documentElement.classList.toggle('light', on); 
 light(localStorage.getItem('light') === null ? matchMedia('(prefers-color-scheme: light)').matches : !!localStorage.getItem('light')); $('theme').onclick = () => light(!document.documentElement.classList.contains('light'));
 // 關視窗就是結束程式：跟程式說一聲，它才不用等很久；還有對話在執行時，它會跳出視窗問要不要中斷
 addEventListener('pagehide', () => { navigator.sendBeacon('/api/bye', new Blob(['{}'], { type: 'application/json' })); });
+// 一鍵抓最新：所有專案各抓一次，列出結果
+$('pull').onclick = async () => {
+  const b = $('pull'); b.disabled = true; b.textContent = '抓取中…';
+  try {
+    const { list } = await post('/api/pull', {}), n = list.filter((x) => x.status === 'updated').length, bad = list.filter((x) => ['error', 'skip', 'big'].includes(x.status)).length, mark = { updated: '✔', same: '✔', skip: '！', big: '！', error: '✕', none: '－' };
+    const one = async (x, e) => { // 大更新：看過說明再個別更新
+      const c = e.target.closest('td'); if (!(await confirmBox(`「${x.name}」${x.note.replace('，先不動', '')}。\n更新後檔案會換成遠端的最新版，確定要更新嗎？`, '更新'))) return;
+      c.textContent = '更新中…'; try { const y = (await post('/api/pull', { only: x.dir })).list[0]; c.textContent = y.note; c.parentElement.className = y.status; c.parentElement.firstChild.textContent = mark[y.status]; } catch (err) { c.textContent = err.message; }
+    };
+    const d = h('dialog', { class: 'pulls' }, h('b', {}, (n ? `更新了 ${n} 個專案` : bad ? '沒有專案被更新' : '都已經是最新') + (bad ? `，${bad} 個需要看一下` : '')), h('table', {}, list.map((x) => h('tr', { class: x.status, title: x.dir }, h('td', {}, mark[x.status]), h('td', {}, x.name), h('td', {}, x.note, x.status === 'big' ? h('button', { onclick: (e) => one(x, e) }, '更新這個…') : null)))),
+      h('div', { class: 'row' }, list.some((x) => x.self) ? h('button', { onclick: () => { d.close(); $('restart').click(); } }, '重新啟動 Claude Chat') : null, h('button', { class: 'primary', onclick: () => d.close() }, '知道了')));
+    d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
+  } catch (e) { tell('沒有抓成功：' + e.message); } finally { b.disabled = false; b.textContent = '⇣ 抓最新'; }
+};
 $('restart').onclick = async () => {
   const n = state ? state.sessions.filter(busy).length : 0; if (!(await confirmBox(n ? `還有 ${n} 段對話在執行，重新啟動會中斷它們。` : '要重新啟動 Claude Chat 嗎？對話紀錄都會留著。', '重新啟動'))) return;
   act(async () => {
