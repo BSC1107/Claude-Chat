@@ -1,6 +1,6 @@
 {
   "name": "claude-chat",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
   "license": "MIT",
   "description": "Claude Code 的對話視窗：在瀏覽器裡接續和管理你的 Claude Code 對話",
