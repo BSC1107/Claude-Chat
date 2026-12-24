@@ -23,7 +23,7 @@ const RESTARTED = process.argv.includes('--restarted'); // 由重新啟動鍵叫
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]), ORIGINS = new Set([...HOSTS].map((h) => 'http://' + h));
 const IDLE_MS = 5 * 60000; // 閒置多久讓背後的 Claude 程序休息（省記憶體；下次送訊息自動接回）
 const BUILD = (() => { // 啟動當下的程式內容：再點一次 start.cmd 時，用來分辨正在跑的是不是舊版
-  const h = crypto.createHash('sha1'); for (const d of ['.', 'lib', 'runtime']) for (const f of fs.readdirSync(path.join(__dirname, d)).filter((x) => /^(package-lock\.json|.*\.js)$/.test(x)).sort()) h.update(d + '/' + f + '\n' + fs.readFileSync(path.join(__dirname, d, f), 'utf8').replace(/\r/g, '')); return h.digest('hex').slice(0, 12);
+  const h = crypto.createHash('sha1'); for (const d of ['.', 'lib', 'runtime', 'public']) for (const f of fs.readdirSync(path.join(__dirname, d)).filter((x) => /^(package-lock\.json|.*\.(js|css|html|svg))$/.test(x)).sort()) h.update(d + '/' + f + '\n' + fs.readFileSync(path.join(__dirname, d, f), 'utf8').replace(/\r/g, '')); return h.digest('hex').slice(0, 12);
 })();
 const DEFAULT_MODE = 'auto', DEFAULT_MODEL = 'opus'; // 沒選過時的授權和模型；opus 是最新版 Opus（目前 5.6）。public/app.js 的新對話預設要一致
 let MODELS = ['Opus', 'Sonnet', 'Haiku'].map((x) => ({ id: x.toLowerCase(), label: x + '（最新版）', latest: true })); // 還沒查到帳號的清單前先用這份
@@ -183,6 +183,8 @@ async function state() {
 const find = async (sid) => (await S.list()).find((x) => x.sid === sid);
 
 // ---------- HTTP ----------
+// 畫面檔在啟動時就讀進來：檔案更新了、程式還沒重新啟動時，才不會變成新畫面配舊程式（按了出現 not found）
+const PAGES = new Map(fs.readdirSync(PUBLIC).map((f) => ['/' + f, fs.readFileSync(path.join(PUBLIC, f))]));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' };
 const IMG = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 const SAFE = { 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" };
@@ -263,9 +265,8 @@ async function route(req, res) {
       res.writeHead(200, { ...SAFE, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write(': ok\n\n');
       clients.add(res); opened = true; req.on('close', () => { clients.delete(res); seen = Date.now(); }); refreshLimits(); refreshModels(); checkUpdate(); return;
     }
-    const f = path.join(PUBLIC, P === '/' ? 'index.html' : path.normalize(decodeURIComponent(P))), rel = path.relative(PUBLIC, f);
-    if (rel.startsWith('..') || path.isAbsolute(rel) || !TYPES[path.extname(f)]) return send(res, 404, { error: 'not found' });
-    try { return send(res, 200, await fsp.readFile(f), TYPES[path.extname(f)]); } catch { return send(res, 404, { error: 'not found' }); }
+    const f = P === '/' ? '/index.html' : P, page = PAGES.get(f), type = TYPES[path.extname(f)];
+    return page && type ? send(res, 200, page, type) : send(res, 404, { error: 'not found' });
   }
   if (req.method !== 'POST' || !ORIGINS.has(req.headers.origin || '') || !/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 403, { error: 'forbidden' });
   const b = await readBody(req), sid = String(b.sid || '');
