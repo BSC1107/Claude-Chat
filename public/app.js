@@ -2,7 +2,9 @@
 // 最後載入：接收即時更新，開始執行
 // ---------- 即時更新 ----------
 let loading = null, again = false;
-function load() { if (loading) { again = true; return loading; } loading = (async () => { try { do { again = false; const r = await fetch('/api/state'); if (r.ok) state = await r.json(); } while (again); if (renewed()) return; if (sel && !cur()) { sel = ''; chat = null; } draw(); } catch { /* 斷線：等重新連上 */ } finally { loading = null; } })(); return loading; }
+function load() { if (loading) { again = true; return loading; } loading = (async () => { try { do { again = false; const r = await fetch('/api/state'); if (r.ok) state = await r.json(); } while (again); if (renewed()) return;
+    for (const x of unread) if ((x === sel && document.hasFocus()) || !state.sessions.some((s) => s.sid === x)) unread.delete(x); // 正在看的、已經刪掉的不算
+    if (sel && !cur()) { sel = ''; chat = null; } draw(); } catch { /* 斷線：等重新連上 */ } finally { loading = null; } })(); return loading; }
 // 程式自己重新啟動過了：畫面也換成新的。有還沒送出的圖片、附檔，或對話框開著時先等一下，免得弄丟
 let firstPid = 0;
 function renewed() {

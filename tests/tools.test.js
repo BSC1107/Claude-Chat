@@ -47,3 +47,10 @@ test('一鍵更新：換檔、保留設定；安裝失敗會還原；內容不�
   let ran = 0; await apply({ root, work, zipUrl, version: '9.0.0', install: async () => { ran++; } });
   assert.strictEqual(ran, 1); assert.strictEqual(read('server.js'), 'new'); assert.strictEqual(read('lib/added.js'), 'new'); assert.strictEqual(read('.data/keep.json'), 'mine');
 });
+test('搜尋內容：不分大小寫、跨大檔案，工具結果不算', async (t) => {
+  const { execFileSync: run } = require('child_process'), d = temp(t), id = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`, line = (type, text, more) => JSON.stringify({ type, cwd: 'D:\\x', timestamp: 'T' + text.slice(0, 3), message: { content: [{ type: 'text', text }] }, ...more });
+  write(path.join(d, 'projects', 'p', id(1) + '.jsonl'), [line('user', '開頭'), ...Array.from({ length: 60 }, () => line('user', 'x'.repeat(1e5), { toolUseResult: 'Needle' })), line('assistant', '這裡有 NeeDle 和“引號”')].join('\n')); // 沒有換行結尾、超過一塊
+  write(path.join(d, 'projects', 'p', id(2) + '.jsonl'), line('user', '別的', { toolUseResult: 'needle' }) + '\n' + line('user', '別的') + '\n');
+  const find = (q) => JSON.parse(run(process.execPath, ['-e', `require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'sessions.js'))}).search(process.argv[1]).then((r) => console.log(JSON.stringify(r)))`, q], { env: { ...process.env, CLAUDE_CONFIG_DIR: d } }));
+  assert.deepStrictEqual(find('needle').map((x) => [x.sid, x.r, x.snip]), [[id(1), 'a', '這裡有 NeeDle 和“引號”']]); assert.strictEqual(find('有 needle 和').length, 1); assert.strictEqual(find('別的').length, 1); assert.strictEqual(find('沒有這個').length, 0);
+});

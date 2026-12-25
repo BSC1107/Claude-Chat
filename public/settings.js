@@ -31,7 +31,7 @@ $('set').onclick = (e) => openPop(e.currentTarget, 'mm', (p, close) => {
     h('button', { type: 'button', onclick: () => { close(); help(); } }, icon('keys'), '快捷鍵'), h('button', { type: 'button', onclick: () => { close(); restart(); } }, icon('refresh'), '重新啟動'), h('small', {}, 'Claude Chat ' + ((state && state.version) || '')));
 });
 // 快捷鍵說明
-const KEYS = [['Enter', '送出'], ['Shift+Enter', '換行'], ['/', '選指令'], ['@', '選專案裡的檔案'], ['↑ / ↓', '叫回之前說過的話（輸入框是空的時候）'], ['Shift+Tab', '切換授權'], ['Esc', '叫停'], ['Alt+N', '開新對話'], ['Ctrl+K', '找對話'], ['Alt+Y', '批准'], ['Alt+A', '批准，以後同類不用問'], ['Alt+X', '拒絕'], ['Ctrl+V', '貼上文字、圖片或檔案'], ['?', '打開這份說明（游標不在輸入框時）']];
+const KEYS = [['Enter', '送出'], ['Shift+Enter', '換行'], ['/', '選指令'], ['@', '選專案裡的檔案'], ['↑ / ↓', '叫回之前說過的話（輸入框是空的時候）'], ['Shift+Tab', '切換授權'], ['Esc', '叫停'], ['Alt+N', '開新對話'], ['Ctrl+K', '找對話（↓ 進清單，Enter 打開）'], ['Alt+Y', '批准'], ['Alt+A', '批准，以後同類不用問'], ['Alt+X', '拒絕'], ['Ctrl+V', '貼上文字、圖片或檔案'], ['?', '打開這份說明（游標不在輸入框時）']];
 function help() { const d = h('dialog', { onclick: (e) => { if (e.target === d) d.close(); } }, h('b', {}, '快捷鍵'), h('table', { class: 'keys' }, KEYS.map(([k, t]) => h('tr', {}, h('td', {}, h('kbd', {}, k)), h('td', {}, t)))), h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => d.close() }, '關閉'))); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal(); }
 $('help').onclick = help;
 document.addEventListener('keydown', (e) => { if (e.ctrlKey && !e.altKey && !e.shiftKey && e.code === 'KeyK' && !document.querySelector('dialog[open]')) { e.preventDefault(); if (matchMedia('(max-width: 760px)').matches) document.body.classList.add('nav'); $('q').focus(); $('q').select(); } });

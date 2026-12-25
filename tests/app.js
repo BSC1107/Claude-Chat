@@ -22,7 +22,7 @@ async function open(t) {
   const post = async (p, body) => { const r = await fetch(url + p, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: url }, body: JSON.stringify(body || {}) }); return { code: r.status, ...(await r.json()) }; };
   await until(state, '程式啟動');
   const closing = []; // 先關瀏覽器，再關程式，最後才刪資料夾
-  t.after(async () => { for (const f of closing) await f(); await post('/api/quit', { force: true }).catch(() => {}); await wait(500); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
+  t.after(async () => { for (const f of closing) await f(); await post('/api/quit', { force: true }).catch(() => {}); for (let i = 0; i < 40; i++) { await wait(250); try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch { /* 還有程式沒放開，再等一下 */ } } });
   return { closing, dir, url, chat, state, post, proj: (p) => path.join(dir, p), one: async (sid) => (await state()).sessions.find((s) => s.sid === sid) };
 }
 module.exports = { open, until, wait };

@@ -14,7 +14,7 @@ function mdHtml(src) {
     const l = L[i]; let m;
     if ((m = /^\s*(`{3,})/.exec(l))) { const end = new RegExp('^\\s*' + m[1]), b = []; i++; while (i < L.length && !end.test(L[i])) b.push(L[i++]); i++; out.push('<div class="pre"><pre>' + esc(b.join('\n')) + '</pre><button type="button">複製</button></div>'); continue; }
     if (/^\s*\|.*\|\s*$/.test(l) && /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/.test(L[i + 1] || '')) {
-      const cells = (x, t) => '<tr>' + x.trim().replace(/^\||\|$/g, '').split('|').map((c) => `<${t}>${inline(c.trim())}</${t}>`).join('') + '</tr>'; let t = cells(l, 'th'); i += 2;
+      const cells = (x, t) => '<tr>' + x.trim().replace(/^\||(?<!\\)\|$/g, '').replace(/`[^`]*`|\\\|/g, (c) => c.replace(/\\?\|/g, '\u0001')).split('|').map((c) => `<${t}>${inline(c.trim().replace(/\u0001/g, '|'))}</${t}>`).join('') + '</tr>'; let t = cells(l, 'th'); i += 2;
       while (i < L.length && /^\s*\|.*\|\s*$/.test(L[i])) t += cells(L[i++], 'td'); out.push('<div class="tw"><table>' + t + '</table></div>'); continue;
     }
     if ((m = /^\s*(#{1,6})\s+(.*)$/.exec(l))) { out.push(`<div class="h h${m[1].length}">${inline(m[2])}</div>`); i++; continue; }
