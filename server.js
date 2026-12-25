@@ -5,11 +5,12 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { DATA, HOST, PORT, NO_OPEN, RESTARTED } = require('./lib/env');
+const { DATA, UPLOADS, HOST, PORT, NO_OPEN, RESTARTED } = require('./lib/env');
 require('./lib/log').install(DATA); // 要最先，後面的錯誤才記得到
 const { send, sendPage, readBody, allowed, oops } = require('./lib/http');
 const { GET, POST, WHILE_UPDATING } = require('./lib/routes');
 const { life, openWindow, watch } = require('./lib/life');
+const uploads = require('./lib/uploads');
 
 // 啟動當下的程式內容：再點一次 start.cmd 時，用來分辨正在跑的是不是舊版
 const BUILD = (() => {
@@ -97,6 +98,7 @@ server.on('error', async (err) => {
 server.on('listening', () => {
   console.log(`Claude Chat：http://${HOST}:${PORT}/`);
   watch();
+  uploads.clean(UPLOADS);
   if (!NO_OPEN) openWindow();
 });
 server.listen(PORT, HOST);

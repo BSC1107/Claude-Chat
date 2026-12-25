@@ -10,6 +10,7 @@ async function compact() {
     });
 }
 const busy = (s) => !!(s && (s.status === 'working' || s.status === 'waiting'));
+const active = (s) => busy(s) || !!(s && s.background && s.background.length); // 也算上回覆完了、還在背景跑的工作
 // 換授權、模型、思考程度：有對話就套用到那段，沒有就記成新對話的設定
 async function setPref(k, v) {
   const s = cur();
@@ -19,6 +20,8 @@ async function setPref(k, v) {
     if (k === 'effort') store('newEffort', v);
     return drawHead();
   }
+  s[k] = v; // 畫面先換，連按 Shift+Tab 才會一直往下切；沒換成功的話 load() 會改回來
+  drawHead();
   await act(() => post('/api/pref', { sid: s.sid, [k]: v }));
   await load();
 }
@@ -268,20 +271,30 @@ function drawFoot() {
   $('send').title = stop ? '叫停（Esc）' : '送出（Enter）';
   $('send').disabled = empty && !stop;
 }
+// 等批准的卡片：同一件事只做一次，切到別段再回來、或又多一件時，寫到一半的理由和答案才不會不見
+const cards = new Map(); // 決定的 id → 卡片
+function drawCards() {
+  const box = $('pend'),
+    mine = state.decisions.filter((d) => d.sid === sel);
+  for (const id of cards.keys()) if (!state.decisions.some((d) => d.id === id)) cards.delete(id);
+  for (const d of mine) if (!cards.has(d.id)) cards.set(d.id, card(d));
+  const want = mine.map((d) => cards.get(d.id)),
+    have = [...box.children];
+  have.filter((el) => !want.includes(el)).forEach((el) => el.remove());
+  const added = want.filter((el) => !have.includes(el)); // 原本就在的不動，游標才會留在裡面
+  if (!added.length) return;
+  box.append(...added);
+  pendAt = Date.now();
+  atEnd = true;
+}
 function drawPend() {
-  const mine = state.decisions.filter((d) => d.sid === sel),
-    sig = mine.map((d) => d.id).join(),
-    s = cur();
-  if ($('pend')._s !== sig + sel) {
-    $('pend')._s = sig + sel;
-    pendAt = Date.now();
-    $('pend').replaceChildren(...mine.map(card));
-    if (mine.length) atEnd = true;
-  }
+  const s = cur();
+  drawCards();
   const td = (s && busy(s) && s.todos) || [],
     mark = { completed: 'check', in_progress: 'play' },
     on = !!s && s.status === 'working',
-    psig = JSON.stringify([sel, on, on && s.activity, td]);
+    bg = (s && s.background) || [],
+    psig = JSON.stringify([sel, on, on && s.activity, td, bg]);
   if ($('prog')._s !== psig) {
     // 沒變就不重畫，轉圈的動畫才不會一直從頭
     $('prog')._s = psig;
@@ -295,6 +308,20 @@ function drawPend() {
               'ul',
               {},
               td.map((t) => h('li', { class: t.s }, icon(mark[t.s] || 'ring'), h('span', {}, t.t))),
+            ),
+          ]
+        : []),
+      ...(bg.length
+        ? [
+            h('div', { class: 'sec' }, on ? `背景還有 ${bg.length} 件在做` : `已經先回覆你了，背景還有 ${bg.length} 件在做，做完會接著說`),
+            ...bg.map((t) =>
+              h(
+                'div',
+                { class: 'run bg' },
+                on ? icon('ring') : h('i', { class: 'spin' }),
+                h('span', {}, t.text || '背景工作'),
+                h('button', { class: 'ghost', onclick: () => act(() => post('/api/stop-task', { sid: s.sid, id: t.id })) }, '停止'),
+              ),
             ),
           ]
         : []),
@@ -460,17 +487,24 @@ async function submit(force) {
     if (!from) {
       localStorage.setItem('cwd', fresh.cwd);
       await load();
-      if (sel === '') select(r.sid);
+      if (sel === '') {
+        drafts.set(r.sid, { ...draft(''), text: ta.value }); // 等它開好時又打的字，跟著帶過去
+        drafts.delete('');
+        ta.value = '';
+        select(r.sid);
+      }
     } else load();
   } catch (e) {
-    const back = { text, imgs: d.imgs, files: d.files };
-    drafts.set(from, back);
+    // 沒送成功：內容放回輸入框；這段時間又打的字、又附的檔案接在後面，不蓋掉
+    const now = draft(from),
+      later = (sel === from ? ta.value : now.text).trim();
+    drafts.set(from, { text: [text, later].filter(Boolean).join('\n'), imgs: [...d.imgs, ...now.imgs], files: [...d.files, ...now.files] });
     if (sel === from) {
-      ta.value = text;
+      ta.value = draft(from).text;
       grow();
       chips();
     }
-    keepDrafts(); // 沒送成功：內容放回輸入框
+    keepDrafts();
     if (e.elsewhere) {
       sending = false;
       if (

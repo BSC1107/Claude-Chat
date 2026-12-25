@@ -6,7 +6,7 @@ const later = (kind) =>
     await load();
   });
 async function restart() {
-  const n = state ? state.sessions.filter(busy).length : 0;
+  const n = state ? state.sessions.filter(active).length : 0;
   if (n) {
     const v = await choose(`還有 ${n} 段對話在執行。可以等它們都做完再自動重新啟動，現在就重新啟動會中斷它們。`, [
       ['取消', ''],
@@ -37,7 +37,7 @@ async function comeBack(pid) {
   throw new Error('重新啟動沒有成功，請關掉視窗，再點一次 start.cmd');
 }
 $('doup').onclick = async () => {
-  const n = state.sessions.filter(busy).length;
+  const n = state.sessions.filter(active).length;
   if (n) {
     if (await confirmBox(`還有 ${n} 段對話在執行。要等它們都做完，再自動更新到 ${state.update.version} 嗎？`, '做完再更新'))
       later('update');

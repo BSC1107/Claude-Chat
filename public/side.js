@@ -1,9 +1,11 @@
 'use strict';
 // 左邊的清單：分組、搜尋、多選、更多操作、選單
 // ---------- 畫面 ----------
+const running = (s) => s.status === 'working' || (s.status !== 'waiting' && active(s));
+const doing = (s) => (s.status === 'working' ? s.activity || '執行中' : '背景還在做：' + (s.background[0].text || '工作'));
 // 清單分組：執行中 → 釘選 → 依日期
 function groupOf(s) {
-  if (s.status === 'working') return '執行中';
+  if (running(s)) return '執行中';
   if (s.pin) return '釘選';
   const d = new Date();
   d.setHours(0, 0, 0, 0);
@@ -29,7 +31,7 @@ function drawSide() {
   const inF = (s) => !el.value || s.cwd === el.value,
     hit = state.sessions
       .filter((s) => inF(s) && (!q || (s.title + ' ' + s.cwd).toLowerCase().includes(q)))
-      .sort((a, b) => (b.status === 'working') - (a.status === 'working') || b.pin - a.pin),
+      .sort((a, b) => running(b) - running(a) || b.pin - a.pin),
     me = cur(),
     wait = state.sessions.filter((s) => s !== me && s.status === 'waiting'),
     done = state.sessions.filter((s) => s !== me && justDone(s)),
@@ -54,6 +56,7 @@ function drawSide() {
       s.sid,
       s.title,
       s.status,
+      running(s),
       ago(s.ts),
       s.elsewhere,
       s.pin,
@@ -63,7 +66,7 @@ function drawSide() {
     deep.map((y) => y.x),
   ]);
   const pickOne = (s) => {
-    if (busy(s)) return toast('這段對話還在執行，不能刪');
+    if (active(s)) return toast('這段對話還在執行，不能刪');
     picked.has(s.sid) ? picked.delete(s.sid) : picked.add(s.sid);
     drawSide();
   };
@@ -118,16 +121,16 @@ function drawSide() {
           more(s, e.clientX, e.clientY);
         },
       },
-      h('i', { class: 'dot ' + (unread.has(s.sid) && s.status !== 'working' && s.status !== 'waiting' ? 'new' : s.status) }),
+      h('i', { class: 'dot ' + (running(s) ? 'working' : unread.has(s.sid) && s.status !== 'waiting' ? 'new' : s.status) }),
       h('b', {}, s.pin ? icon('pin') : null, s.title),
       snip
         ? h('small', { class: 'sn' }, snip)
         : h(
             'small',
-            { 'data-act': s.status === 'working' ? s.sid : null },
+            { 'data-act': running(s) ? s.sid : null },
             s.status === 'waiting'
               ? waitText(s)
-              : `${base(s.cwd)}・${s.status === 'working' ? '執行中' : s !== me && justDone(s) ? '已完成，點一下看回覆' : s.elsewhere ? '開在終端機' : ago(s.ts)}`,
+              : `${base(s.cwd)}・${running(s) ? doing(s) : s !== me && justDone(s) ? '已完成，點一下看回覆' : s.elsewhere ? '開在終端機' : ago(s.ts)}`,
           ),
     );
   if ($('list')._s !== s2) {
@@ -163,12 +166,12 @@ function drawSide() {
   } // 重畫後，鍵盤選到的那一段要接回來
   for (const el of $('list').querySelectorAll('[data-act]')) {
     const s = state.sessions.find((x) => x.sid === el.dataset.act),
-      t = s && `${base(s.cwd)}・${s.activity || '執行中'}`;
+      t = s && running(s) && `${base(s.cwd)}・${doing(s)}`;
     if (t && el.textContent !== t) el.textContent = t;
   } // 只換字、不重畫，按到一半才不會落空
   popped.clear();
   top.forEach((s) => popped.add(s.sid + s.status));
-  const n = state.sessions.filter(busy).length,
+  const n = state.sessions.filter(active).length,
     l3 = state.later ? `${n ? `還有 ${n} 段對話，做完會自動` : '準備'}${state.later === 'update' ? '更新' : '重新啟動'}` : '';
   if ($('later')._s !== l3) {
     $('later')._s = l3;
@@ -286,7 +289,7 @@ $('multi').onclick = () => {
 function drawBulk(rows) {
   $('multi').textContent = picking ? '取消' : '多選';
   const el = $('bulk'),
-    can = rows.filter((s) => !busy(s)),
+    can = rows.filter((s) => !active(s)),
     all = can.length > 0 && can.every((s) => picked.has(s.sid));
   el.hidden = !picking;
   if (!picking) return;

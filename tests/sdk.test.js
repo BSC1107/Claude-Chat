@@ -43,6 +43,8 @@ test('SDK 版本和 package.json 一致，用到的功能都還在', { skip }, a
     'updatedInput',
     'compact_boundary',
     'modelUsage',
+    'background_tasks_changed',
+    'stopTask',
   ])
     assert.match(text, new RegExp(`\\b${name}\\b`), name);
 });
@@ -68,6 +70,13 @@ test('Claude 的訊息換成畫面用的事件', () => {
     normalize({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content: '壞' }] } })[0].output,
     '壞',
   );
+  const tasks = [
+    { task_id: 'a', description: '跑測試' },
+    { task_id: 'b', description: '一直掛著的', ambient: true },
+  ];
+  assert.deepStrictEqual(normalize({ type: 'system', subtype: 'background_tasks_changed', tasks }), [
+    { type: 'Background', tasks: [{ id: 'a', text: '跑測試' }] },
+  ]);
   assert.deepStrictEqual(types(normalize({ type: 'result', subtype: 'success' })), ['RunCompleted']);
   assert.deepStrictEqual(types(normalize({ type: 'result', subtype: 'error_during_execution' })), ['RunFailed']);
   assert.deepStrictEqual(types(normalize({ type: '以後才有的' })), ['Activity']);

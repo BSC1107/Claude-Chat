@@ -406,7 +406,17 @@ function card(d) {
     'div',
     { class: 'card perm' + (d.risk ? ' risk' : '') },
     d.risk ? h('div', { class: 'rk' }, '高風險：' + d.risk) : null,
-    h('b', {}, plan ? '計畫寫好了，要照這樣做嗎？' : /^(Bash|PowerShell)$/.test(d.tool) ? '要執行這個指令嗎？' : '想要' + d.summary),
+    h(
+      'b',
+      {},
+      plan
+        ? '計畫寫好了，要照這樣做嗎？'
+        : /^(Bash|PowerShell)$/.test(d.tool)
+          ? '要執行這個指令嗎？'
+          : d.tool === 'Monitor'
+            ? '要在背景一直執行這個指令嗎？'
+            : '想要' + d.summary,
+    ),
     plan ? md(d.detail, 'plan md') : d.diff ? diffBox(d.diff) : h('pre', {}, d.detail),
     h(
       'div',

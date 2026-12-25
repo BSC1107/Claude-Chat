@@ -1066,6 +1066,13 @@ th {
     rotate: 1turn;
   }
 }
+.run.bg {
+  padding: 2px 0;
+}
+.run.bg button {
+  flex: none;
+  font-size: var(--t1);
+}
 #prog .sec {
   padding: 8px 0 2px;
 }

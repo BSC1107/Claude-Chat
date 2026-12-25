@@ -110,3 +110,30 @@ test('設定檔壞掉：用備份救回名稱和釘選，壞的那份留著', (t
   assert.strictEqual(load(f).sessions.a.title, '三');
   assert.strictEqual(load(f + '.bak').sessions.a.title, '一', '壞掉的不能蓋掉備份');
 });
+test('背景工作還在跑：不算做完，不能重新啟動或刪除；可以單獨停掉', async (t) => {
+  const a = await open(t),
+    sid = a.chat('Shop', '甲', ['問', '答'], 5),
+    { pid } = await a.state();
+  await a.post('/api/send', { sid, text: '背景' });
+  await until(async () => {
+    const s = await a.one(sid);
+    return s.status === 'idle' && s.background.length === 1;
+  }, '先回覆，背景繼續');
+  assert.strictEqual((await a.post('/api/restart')).code, 409);
+  assert.strictEqual((await a.post('/api/delete', { sid })).code, 409);
+  await a.post('/api/later', { kind: 'restart' });
+  await wait(4000);
+  assert.strictEqual((await a.state()).pid, pid, '要等背景做完');
+  assert.strictEqual((await a.post('/api/stop-task', { sid, id: '不存在' })).code, 404);
+  assert.strictEqual((await a.post('/api/stop-task', { sid, id: 'b1' })).code, 200);
+  await until(async () => (await a.state()).pid !== pid, '背景停了才重新啟動');
+});
+test('舊附檔：超過 90 天才刪，其他不動', (t) => {
+  const { clean } = require('../lib/uploads'),
+    d = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-test-'));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  for (const x of ['2026-01-01', '2026-03-20', '別的']) fs.mkdirSync(path.join(d, x));
+  clean(d, new Date('2026-06-01T12:00:00'));
+  assert.deepStrictEqual(fs.readdirSync(d).sort(), ['2026-03-20', '別的']);
+  clean(path.join(d, '沒有'));
+});

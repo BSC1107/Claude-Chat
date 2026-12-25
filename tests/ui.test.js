@@ -178,3 +178,43 @@ test('畫面：點進等批准的對話，批准按鈕直接看得到；往上�
   assert.strictEqual(await p.js(`$('log').scrollTop`), at);
   assert.deepStrictEqual(p.errors, []);
 });
+test('畫面：寫到一半的字不會不見；背景工作看得到、停得掉', { skip }, async (t) => {
+  const { a, ids, p, shot } = await setup(t),
+    whys = () => p.js(`[...document.querySelectorAll('.card .row input')].map((x) => x.value)`);
+  await p.click('.it', '結帳金額算錯');
+  await send(p, '批准');
+  await p.see(`!!document.querySelector('.card.perm')`);
+  await p.click('.card .row input');
+  await p.type('先不要');
+  await a.post('/api/send', { sid: ids.a, text: '危險' });
+  await p.see(`document.querySelectorAll('.card.perm').length === 2`);
+  assert.deepStrictEqual(await whys(), ['先不要', ''], '又多一件時');
+  assert.ok(await p.js(`document.activeElement.closest('.card') === document.querySelector('.card')`), '游標還在原本的地方');
+  await p.click('.it', '首頁輪播圖');
+  await p.see(`!document.querySelector('.card')`);
+  await p.click('.it', '結帳金額算錯');
+  await p.see(`document.querySelectorAll('.card.perm').length === 2`);
+  assert.deepStrictEqual(await whys(), ['先不要', ''], '切走再回來');
+  await wait(600);
+  await p.click('.card .danger');
+  await p.see(`$('msgs').textContent.includes('被拒絕：使用者拒絕：先不要')`);
+  await p.click('.card .danger');
+  await p.see(`!document.querySelector('.card') && !busy(cur())`);
+  await p.js(
+    `(() => { const real = fetch; window.fetch = (u, o) => String(u).includes('/api/send') ? new Promise((r) => setTimeout(() => { window.fetch = real; r(new Response('{"error":"斷線"}', { status: 500 })); }, 600)) : real(u, o); })()`,
+  );
+  await send(p, '第一句');
+  await p.type('第二句');
+  await p.see(`$('ta').value === '第一句\\n第二句'`, '沒送成功時兩句都在');
+  await p.js(`$('ta').value = ''; keepDrafts()`);
+  await p.js(
+    `$('ta').focus(); for (let i = 0; i < 2; i++) $('ta').dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }))`,
+  );
+  await until(async () => (await a.one(ids.a)).mode === 'acceptEdits', '連按兩下 Shift+Tab 換兩格');
+  await send(p, '背景');
+  await p.see(`$('prog').textContent.includes('產生報表') && $('prog').textContent.includes('先回覆你了')`);
+  await shot('background');
+  await p.click('#prog button', '停止');
+  await p.see(`!$('prog').textContent`);
+  assert.deepStrictEqual(p.errors, []);
+});

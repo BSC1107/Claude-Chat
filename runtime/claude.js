@@ -103,6 +103,16 @@ function normalize(m) {
       }
     return out.length ? out : [{ type: 'Activity' }];
   }
+  // 還在背景跑的工作（每次都是完整清單）；ambient 是一直掛著的監看，不算在做事
+  if (m.type === 'system' && m.subtype === 'background_tasks_changed')
+    return [
+      {
+        type: 'Background',
+        tasks: (m.tasks || [])
+          .filter((t) => t && t.task_id && !t.ambient)
+          .map((t) => ({ id: t.task_id, text: String(t.description || '') })),
+      },
+    ];
   if (m.type === 'system' && m.subtype === 'compact_boundary')
     return [{ type: 'Compacted', context: (m.compact_metadata && m.compact_metadata.post_tokens) || 0 }];
   if (m.type === 'result') {
@@ -195,7 +205,7 @@ async function start(o) {
   if (o.customTools) Object.assign(options, await buildCustomTools(o.customTools));
   if (o.onPreTool)
     options.hooks = {
-      PreToolUse: [{ matcher: o.preToolMatcher || 'Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell', hooks: [preToolHook(o.onPreTool)] }],
+      PreToolUse: [{ ...(o.preToolMatcher ? { matcher: o.preToolMatcher } : {}), hooks: [preToolHook(o.onPreTool)] }], // 沒給 matcher 就是每個工具都檢查，以後新增的也不會漏
     };
   const q = sdk.query({ prompt: inbox, options });
   return {
@@ -217,6 +227,7 @@ async function start(o) {
       for await (const m of q) for (const e of normalize(m)) yield e;
     },
     cancel: () => q.interrupt(),
+    stopTask: (id) => q.stopTask(id), // 停掉一項背景工作
     setModel: (m) => q.setModel(m || undefined),
     setPermissionMode: (m) => q.setPermissionMode(m),
     setEffort: (e) => q.applyFlagSettings({ effortLevel: e || null }), // 下一則訊息起生效；空的是回到模型預設
