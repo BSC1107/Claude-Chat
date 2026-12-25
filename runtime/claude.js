@@ -103,10 +103,10 @@ async function buildCustomTools(spec) {
     tools: spec.tools.map((t) => sdk.tool(t.name, t.description, t.schema, async (args) => out(await t.handler(args || {})))) });
   return { mcpServers: { [spec.server]: server }, allowedTools: spec.tools.map((t) => `mcp__${spec.server}__${t.name}`) };
 }
-// 平台的工具政策 → SDK 的 PreToolUse hook。onPreTool(name, input) 回傳 { deny: 理由 } 就擋下、{ ask: 理由 } 就一定請示（授權模式再寬也一樣）；出錯時放行（不因平台錯誤卡住工作）
+// 平台的工具政策 → SDK 的 PreToolUse hook。onPreTool(name, input) 回傳 { deny: 理由 } 就擋下、{ ask: 理由 } 就一定請示（授權模式再寬也一樣）；檢查出錯時也請示，不默默放行
 function preToolHook(onPreTool) {
   return async (input) => {
-    let r = null; try { r = await onPreTool(input.tool_name, input.tool_input || {}); } catch { r = null; }
+    let r = null; try { r = await onPreTool(input.tool_name, input.tool_input || {}); } catch { r = { ask: '安全檢查出錯，請自己確認' }; }
     if (r && r.deny) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: String(r.deny) } };
     if (r && r.ask) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: String(r.ask) } };
     return {};

@@ -1,6 +1,10 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
 const { open, until, wait } = require('./app');
 
 test('做完再重新啟動：執行中不動、可以取消，全部做完才換', async (t) => {
@@ -21,4 +25,24 @@ test('批准：一般指令可以記住，高風險的不行；拒絕會帶上�
 });
 test('只收自己畫面的請求', async (t) => {
   const a = await open(t); assert.strictEqual((await fetch(a.url + '/api/quit', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://evil.example' }, body: '{}' })).status, 403);
+});
+test('其他網站和這台電腦上別的服務，連讀都不行', async (t) => {
+  const a = await open(t), get = (site) => new Promise((ok) => http.get(a.url + '/api/state', { headers: site ? { 'Sec-Fetch-Site': site } : {} }, (r) => { r.resume(); ok(r.statusCode); }));
+  assert.deepStrictEqual([await get('cross-site'), await get('same-site'), await get('same-origin'), await get('')], [403, 403, 200, 200]);
+});
+test('叫停沒有反應時會強制結束，之後可以再送', async (t) => {
+  const a = await open(t), sid = a.chat('Shop', '甲', ['問', '答'], 5), msgs = async () => (await (await fetch(`${a.url}/api/messages?sid=${sid}`)).json()).msgs.map((m) => m.t).join('\n');
+  await a.post('/api/send', { sid, text: '卡住' }); await until(async () => /cart/.test((await a.one(sid)).activity), '執行');
+  assert.strictEqual((await a.post('/api/stop', { sid })).code, 200); await until(async () => (await a.one(sid)).status === 'off', '強制結束'); assert.match(await msgs(), /已經強制結束/);
+  await a.post('/api/send', { sid, text: '再來' }); await until(async () => /收到：再來/.test(await msgs()), '可以接續');
+});
+test('漏接的錯誤：程式不會關掉，會寫進紀錄', async (t) => {
+  const a = await open(t), sid = a.chat('Shop', '甲', ['問', '答'], 5), { pid } = await a.state();
+  await a.post('/api/send', { sid, text: '出錯' }); await until(() => { const s = fs.readFileSync(path.join(a.dir, 'data', 'error.log'), 'utf8'); return s.includes('錯誤一') && s.includes('錯誤二'); }, '寫進紀錄'); assert.strictEqual((await a.state()).pid, pid);
+});
+test('設定檔壞掉：用備份救回名稱和釘選，壞的那份留著', (t) => {
+  const { load, write } = require('../lib/config'), d = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-test-')), f = path.join(d, 'config.json'); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  assert.deepStrictEqual(load(f), { sessions: {} }); write(f, { sessions: { a: { title: '一' } } }); write(f, { sessions: { a: { title: '二' } } });
+  fs.writeFileSync(f, '{"sessions": {"a"'); assert.strictEqual(load(f).sessions.a.title, '一'); assert.ok(fs.existsSync(f + '.broken'));
+  write(f, { sessions: { a: { title: '三' } } }); assert.strictEqual(load(f).sessions.a.title, '三'); assert.strictEqual(load(f + '.bak').sessions.a.title, '一', '壞掉的不能蓋掉備份');
 });

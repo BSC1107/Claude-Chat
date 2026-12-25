@@ -7,7 +7,9 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test \"tests/*.test.js\""
+    "test": "node --test \"tests/*.test.js\"",
+    "check-claude": "node scripts/check-claude.js",
+    "format": "npx --yes prettier@3 --write \"**/*.{js,css}\""
   },
   "engines": {
     "node": ">=18"

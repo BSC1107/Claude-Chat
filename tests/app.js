@@ -16,7 +16,7 @@ async function open(t) {
     const at = Date.now() - minutes * 60000, L = msgs.map((x, i) => ({ type: i % 2 ? 'assistant' : 'user', cwd, timestamp: new Date(at + i).toISOString(), message: { content: i % 2 ? [{ type: 'text', text: x }] : x } })); L.push({ type: 'ai-title', aiTitle: title });
     const f = path.join(d, sid + '.jsonl'); fs.writeFileSync(f, L.map((x) => JSON.stringify(x)).join('\n') + '\n'); fs.utimesSync(f, at / 1000, at / 1000); return sid;
   };
-  const env = { ...process.env, CLAUDE_CONFIG_DIR: cfg, CHAT_PORT: String(port), CHAT_DATA: path.join(dir, 'data'), NODE_OPTIONS: `--require "${path.join(__dirname, 'fake-claude.js').replace(/\\/g, '/')}"` }; delete env.NODE_TEST_CONTEXT;
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: cfg, CHAT_PORT: String(port), CHAT_DATA: path.join(dir, 'data'), CHAT_STOP_MS: '1500', NODE_OPTIONS: `--require "${path.join(__dirname, 'fake-claude.js').replace(/\\/g, '/')}"` }; delete env.NODE_TEST_CONTEXT;
   spawn(process.execPath, ['server.js', '--no-open'], { cwd: path.join(__dirname, '..'), env, stdio: 'ignore', windowsHide: true });
   const state = async () => (await fetch(url + '/api/state')).json();
   const post = async (p, body) => { const r = await fetch(url + p, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: url }, body: JSON.stringify(body || {}) }); return { code: r.status, ...(await r.json()) }; };
