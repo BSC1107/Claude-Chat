@@ -78,6 +78,12 @@ test('復原：還原到那句話之前；反悔可以取消，連自己改的�
   assert.strictEqual(read(), '自己後來改的');
 
   await undo('do', two.id);
+  await undo('do', one.id);
+  assert.strictEqual(read(), null);
+  await undo('back');
+  assert.strictEqual(read(), '自己後來改的', '連續復原兩次再取消，要回到最初的樣子');
+
+  await undo('do', two.id);
   await say('改檔三');
   assert.ok(
     (await msgs()).some((m) => m.t.startsWith('收到：改檔三') && m.t.includes('被還原過')),
