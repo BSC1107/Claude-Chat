@@ -12,6 +12,7 @@ function icon(name) { const t = document.createElement('template'); t.innerHTML 
 document.querySelectorAll('[data-icon]').forEach((x) => x.replaceWith(icon(x.dataset.icon)));
 let state = null, sel = localStorage.getItem('sel') || '', chat = null, limitN = 150, toastT;
 const drafts = new Map(), unread = new Set(), openSteps = new Set();
+try { for (const x of JSON.parse(localStorage.getItem('unread') || '[]')) unread.add(x); } catch { /* 當作都看過了 */ } // 剛完成、還沒看的：重新啟動後還在
 const draft = (k = sel) => { if (!drafts.has(k)) drafts.set(k, { text: '', imgs: [], files: [] }); return drafts.get(k); };
 const cur = () => state && state.sessions.find((s) => s.sid === sel);
 const fresh = { cwd: localStorage.getItem('cwd') || '', mode: localStorage.getItem('newMode') || 'auto', model: 'opus', effort: localStorage.getItem('newEffort') || '' }; // 新對話的設定
@@ -31,6 +32,8 @@ function confirmBox(text, okText, input) {
   return new Promise((res) => { let v = false; const inp = input === undefined ? null : h('input', { type: 'text', value: input, 'aria-label': text }), yes = () => { v = inp ? inp.value : true; d.close(); }; const d = h('dialog', {}, h('p', {}, text), inp, h('div', { class: 'row' }, h('button', { onclick: () => d.close() }, '取消'), h('button', { class: /^刪除/.test(okText) ? 'primary del' : 'primary', onclick: yes }, okText))); if (inp) inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); yes(); } }; d.addEventListener('close', () => { d.remove(); res(v); }); document.body.append(d); d.showModal(); });
 }
 
+// 幾個選項選一個：[文字, 值, 樣式]；按 Esc 是空的
+const choose = (text, list) => new Promise((res) => { let v = ''; const d = h('dialog', { class: 'ask3' }, h('p', {}, text), h('div', { class: 'row' }, list.map(([t, x, cls]) => h('button', { class: cls, onclick: () => { v = x; d.close(); } }, t)))); d.addEventListener('close', () => { d.remove(); res(v); }); document.body.append(d); d.showModal(); (d.querySelector('.primary') || d.querySelector('button')).focus(); });
 const tell = (text) => new Promise((res) => { const d = h('dialog', {}, h('p', {}, text), h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => d.close() }, '知道了'))); d.addEventListener('close', () => { d.remove(); res(); }); document.body.append(d); d.showModal(); }); // 比較長、需要看清楚的說明
 // 選資料夾：回傳路徑，取消是空字串
 function pickFolder(title, start) {
@@ -246,6 +249,8 @@ function drawSide() {
   if ($('list')._s !== s2) { $('list')._s = s2; $('list').replaceChildren(top.length ? h('div', { class: 'now' }, me ? [h('div', { class: 'sec' }, '正在使用'), row(me)] : null, wait.length ? [h('div', { class: 'sec warn' }, `等你處理（${wait.length}）`), wait.map((s) => row(s))] : null, done.length ? [h('div', { class: 'sec ok' }, `剛完成（${done.length}）`), done.map((s) => row(s))] : null) : '', ...rows.flatMap((s, i) => (!q && (i === 0 || groupOf(rows[i - 1]) !== groupOf(s)) ? [h('div', { class: 'sec' }, groupOf(s)), row(s)] : [row(s)])), ...(deep.length ? [h('div', { class: 'sec' }, '對話內容有提到'), ...deep.map((y) => row(y.s, y.x.snip, y.x))] : []), found.busy ? h('div', { class: 'sec' }, '正在找對話內容…') : q && !hit.length && !deep.length ? h('div', { class: 'sec' }, '找不到符合的對話') : !q && !state.sessions.length ? h('div', { class: 'sec' }, '還沒有對話，在右邊輸入就能開始') : '', rest > rows.length ? h('div', { class: 'more' }, `還有 ${rest - rows.length} 段，用搜尋找`) : ''); }
   for (const el of $('list').querySelectorAll('[data-act]')) { const s = state.sessions.find((x) => x.sid === el.dataset.act), t = s && `${base(s.cwd)}・${s.activity || '執行中'}`; if (t && el.textContent !== t) el.textContent = t; } // 只換字、不重畫，按到一半才不會落空
   popped.clear(); top.forEach((s) => popped.add(s.sid + s.status));
+  const n = state.sessions.filter(busy).length, l3 = state.later ? `${n ? `還有 ${n} 段對話，做完會自動` : '準備'}${state.later === 'update' ? '更新' : '重新啟動'}` : '';
+  if ($('later')._s !== l3) { $('later')._s = l3; $('later').hidden = !l3; $('later').replaceChildren(h('span', {}, l3), h('button', { class: 'ghost', onclick: () => later('') }, '取消')); }
   const U = state.update; $('update').hidden = !U; if (U && $('update')._v !== U.version) { $('update')._v = U.version; $('manup').href = U.url; $('manup').title = '下載後解壓縮，蓋過原本的資料夾，再點 start.cmd'; $('doup').title = `目前是 ${state.version}`; $('doup').textContent = `更新到 ${U.version}`; }
   const L = state.limits, s3 = JSON.stringify([L, Math.floor(Date.now() / 60000)]); if ($('limits')._s === s3) return; $('limits')._s = s3;
   if (!L.ts) return $('limits').replaceChildren(h('span', {}, '正在查剩餘額度…'));
@@ -375,7 +380,7 @@ function tick() {
   const t = !(n >= 0) ? '' : n < 60 ? `${n} 秒` : n < 3600 ? `${Math.floor(n / 60)} 分 ${n % 60} 秒` : `${Math.floor(n / 3600)} 小時 ${Math.floor(n % 3600 / 60)} 分`; if (el.textContent !== t) el.textContent = t;
 }
 setInterval(tick, 1000);
-function draw() { if (!state) return; document.body.classList.toggle('fresh', !sel); drawSide(); drawHead(); if (!sel) drawMsgs(); drawFoot(); drawPend(); const n = state.decisions.length + unread.size; document.title = (n ? `(${n}) ` : '') + 'Claude Chat'; }
+function draw() { if (!state) return; document.body.classList.toggle('fresh', !sel); drawSide(); drawHead(); if (!sel) drawMsgs(); drawFoot(); drawPend(); const n = state.decisions.length + unread.size; document.title = (n ? `(${n}) ` : '') + 'Claude Chat'; const u = JSON.stringify([...unread]); if (draw._u !== u) { draw._u = u; store('unread', u); } }
 function chips() {
   const d = draft(), rm = (l, i) => h('button', { class: 'ghost', title: '移除', 'aria-label': '移除', onclick: () => { l.splice(i, 1); chips(); } }, icon('x'));
   $('chips').replaceChildren(...d.imgs.map((x, i) => h('div', { class: 'chip' }, h('img', { src: `data:${x.type};base64,${x.data}`, alt: '附圖' }), rm(d.imgs, i))), ...d.files.map((x, i) => h('div', { class: 'chip', title: x.name }, h('span', {}, x.name), rm(d.files, i)))); drawFoot();
@@ -521,8 +526,11 @@ $('pull').onclick = async () => {
   d = h('dialog', { class: 'pulls' }, title, body, h('div', { class: 'row' }, close, go)); show();
   d.addEventListener('cancel', (e) => { if (close.disabled) e.preventDefault(); }); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
 };
+const later = (kind) => act(async () => { await post('/api/later', { kind }); await load(); });
 async function restart() {
-  const n = state ? state.sessions.filter(busy).length : 0; if (!(await confirmBox(n ? `還有 ${n} 段對話在執行，重新啟動會中斷它們。` : '要重新啟動 Claude Chat 嗎？對話紀錄都會留著。', '重新啟動'))) return;
+  const n = state ? state.sessions.filter(busy).length : 0;
+  if (n) { const v = await choose(`還有 ${n} 段對話在執行。可以等它們都做完再自動重新啟動，現在就重新啟動會中斷它們。`, [['取消', ''], ['現在就重新啟動', 'now', 'danger'], ['做完再重新啟動', 'later', 'primary']]); if (v === 'later') return later('restart'); if (!v) return; }
+  else if (!(await confirmBox('要重新啟動 Claude Chat 嗎？對話紀錄都會留著。', '重新啟動'))) return;
   act(async () => {
     const { pid } = await post('/api/restart', { force: true }); await comeBack(pid);
   });
@@ -533,6 +541,8 @@ async function comeBack(pid) { // 等新的程式起來，再重新載入畫面
   throw new Error('重新啟動沒有成功，請關掉視窗，再點一次 start.cmd');
 }
 $('doup').onclick = async () => {
+  const n = state.sessions.filter(busy).length;
+  if (n) { if (await confirmBox(`還有 ${n} 段對話在執行。要等它們都做完，再自動更新到 ${state.update.version} 嗎？`, '做完再更新')) later('update'); return; }
   if (!(await confirmBox(`要更新到 ${state.update.version} 嗎？會自動下載、換好再重新啟動，對話和設定都會留著。`, '更新'))) return;
   $('doup').disabled = true; $('doup').textContent = '更新中，請等一下…';
   try { const { pid } = await post('/api/update', {}); await comeBack(pid); } catch (e) { $('doup').disabled = false; $('update')._v = ''; draw(); tell(e.message); }
@@ -555,14 +565,20 @@ document.addEventListener('keydown', (e) => { if (e.key === '?' && !/^(INPUT|TEX
 
 // ---------- 即時更新 ----------
 let loading = null, again = false;
-function load() { if (loading) { again = true; return loading; } loading = (async () => { try { do { again = false; const r = await fetch('/api/state'); if (r.ok) state = await r.json(); } while (again); if (sel && !cur()) { sel = ''; chat = null; } draw(); } catch { /* 斷線：等重新連上 */ } finally { loading = null; } })(); return loading; }
+function load() { if (loading) { again = true; return loading; } loading = (async () => { try { do { again = false; const r = await fetch('/api/state'); if (r.ok) state = await r.json(); } while (again); if (renewed()) return; if (sel && !cur()) { sel = ''; chat = null; } draw(); } catch { /* 斷線：等重新連上 */ } finally { loading = null; } })(); return loading; }
+// 程式自己重新啟動過了：畫面也換成新的。有還沒送出的圖片、附檔，或對話框開著時先等一下，免得弄丟
+let firstPid = 0;
+function renewed() {
+  if (!firstPid) firstPid = state.pid; if (firstPid === state.pid || document.querySelector('dialog[open]') || sending || [...drafts.values()].some((d) => d.imgs.length || d.files.length)) return false;
+  location.reload(); return true;
+}
 $('ta').value = draft().text; grow();
 const es = new EventSource('/api/events');
 es.onopen = () => { load().then(() => { fetchChat(); if (!sel) drawMsgs(); }); };
 es.onerror = () => { if (es.readyState !== 1) toast('連線中斷，正在重新連線…'); };
 es.onmessage = (ev) => {
   const e = JSON.parse(ev.data);
-  if (e.t === 'state') load();
+  if (e.t === 'state') load(); else if (e.t === 'say') tell(e.text);
   else if (e.t === 'delta') { if (e.sid === sel && chat) { chat.partial += e.text; drawPartial(); } }
   else if (e.t === 'msg') { if (e.sid === sel) fetchChat(); }
   else if (e.t === 'note' && (e.sid !== sel || !document.hasFocus())) {

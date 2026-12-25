@@ -178,7 +178,7 @@ async function state() {
   const fresh = [...agents.values()].filter((a) => !have.has(a.sid)).map((a) => ({ sid: a.sid, title: a.title || '新對話', cwd: a.cwd, ts: a.at })); // 剛開、還沒寫進紀錄檔的
   // 只列還有對話的資料夾
   const folders = [...new Set([...fresh, ...items].map((x) => x.cwd))].filter((p) => !/[\\/]\.claude[\\/]worktrees[\\/]/.test(p) && isDir(p));
-  return { sessions: [...fresh, ...items].map(view).sort((a, b) => b.ts - a.ts), folders, models: MODELS, modes: MODES, efforts: EFFORTS, limits, build: BUILD, pid: process.pid, version: VERSION, update,
+  return { sessions: [...fresh, ...items].map(view).sort((a, b) => b.ts - a.ts), folders, models: MODELS, modes: MODES, efforts: EFFORTS, limits, build: BUILD, pid: process.pid, version: VERSION, update, later,
     decisions: [...decisions.values()].map(({ id, sid, tool, risk, canAlways, kind, summary, detail, diff, questions }) => ({ id, sid, tool, risk, canAlways, kind, summary, detail, diff, questions })) };
 }
 const find = async (sid) => (await S.list()).find((x) => x.sid === sid);
@@ -222,6 +222,23 @@ const messagesOf = async (sid) => { // 正在執行的看記憶體裡的，其�
   return { msgs: failed.has(sid) ? f.msgs.concat(failed.get(sid)) : f.msgs, ctx: f.ctx, model: f.model, partial: '', title: it.title, cwd: it.cwd };
 };
 let updating = false, pulling = null, signing = false;
+// 換成新的程式：重新啟動，或先更新再重新啟動。期間不收新訊息
+async function renew(kind) {
+  updating = true;
+  try {
+    if (kind === 'update') { for (const id of [...agents.keys()]) await closeIdle(id); await updater.apply({ root: __dirname, work: path.join(DATA, 'update'), zipUrl: update.url, version: update.version }); }
+    await respawn();
+  } catch (err) { updating = false; throw err; }
+}
+// 等對話都做完再換：全部停下來滿 3 秒才算（補充的訊息會接著做，中間會停一下）
+let later = '', calm = 0;
+setInterval(async () => {
+  if (!later || updating) return; if (busyCount() || pulling || signing) { calm = 0; return; }
+  if (!calm) calm = Date.now(); if (Date.now() - calm < 3000) return;
+  const kind = later; later = ''; calm = 0;
+  if (kind === 'update' && !update) return emit({ t: 'state' });
+  try { await renew(kind); quit(); } catch (err) { console.error(err); emit({ t: 'say', text: (kind === 'update' ? '沒有更新成功：' : '沒有重新啟動成功：') + err.message }); emit({ t: 'state' }); }
+}, 500).unref();
 setInterval(async () => {
   if (!opened || asking || updating || clients.size || Date.now() - seen < (bye > seen - 3000 ? 1500 : 10000)) return;
   const n = busyCount();
@@ -272,7 +289,7 @@ async function route(req, res) {
   if (req.method !== 'POST' || !ORIGINS.has(req.headers.origin || '') || !/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 403, { error: 'forbidden' });
   const b = await readBody(req), sid = String(b.sid || '');
 
-  if (updating && P !== '/api/dirs') return send(res, 409, { error: '正在更新，請等一下' });
+  if (updating && P !== '/api/dirs') return send(res, 409, { error: '正在更新或重新啟動，請等一下再送' });
   if (P === '/api/send') { // 送訊息：接續舊對話，或（帶 cwd）開新對話
     const images = (Array.isArray(b.images) ? b.images : []).filter((x) => x && Object.values(IMG).includes(x.type) && typeof x.data === 'string').slice(0, 4).map(({ type, data }) => ({ type, data }));
     let a = agents.get(sid), item = null, cwd = a && a.cwd, id = sid;
@@ -366,9 +383,10 @@ async function route(req, res) {
     if (busy && !b.force) return send(res, 409, { error: `還有 ${busy} 段對話在執行` });
     send(res, 200, { ok: true }); return quit();
   }
+  if (P === '/api/later') { later = ['restart', 'update'].includes(b.kind) ? b.kind : ''; calm = 0; emit({ t: 'state' }); return send(res, 200, { ok: true, later }); } // 等對話都做完再自動重新啟動或更新；空的是取消
   if (P === '/api/restart') { // 先把新的叫起來（它會等連接埠），成功了才關掉自己
     const busy = busyCount(); if (busy && !b.force) return send(res, 409, { error: `還有 ${busy} 段對話在執行` });
-    try { await respawn(); } catch (err) { return send(res, 500, { error: '沒有重新啟動成功：' + err.message }); }
+    try { await renew('restart'); } catch (err) { return send(res, 500, { error: '沒有重新啟動成功：' + err.message }); }
     send(res, 200, { ok: true, pid: process.pid }); return quit();
   }
   if (P === '/api/login') { // 打開瀏覽器登入 GitHub。畫面按取消或關掉時，這個請求會斷，登入程式也一起停
@@ -384,9 +402,8 @@ async function route(req, res) {
   if (P === '/api/update') { // 一鍵更新：換好檔案就重新啟動
     if (!update) return send(res, 409, { error: '目前沒有新版' });
     if (busyCount()) return send(res, 409, { error: `還有 ${busyCount()} 段對話在執行，做完再更新` });
-    updating = true;
-    try { for (const id of [...agents.keys()]) await closeIdle(id); await updater.apply({ root: __dirname, work: path.join(DATA, 'update'), zipUrl: update.url, version: update.version }); await respawn(); }
-    catch (err) { updating = false; console.error(err); return send(res, 500, { error: err.message }); }
+    try { await renew('update'); }
+    catch (err) { console.error(err); return send(res, 500, { error: err.message }); }
     send(res, 200, { ok: true, pid: process.pid }); return quit();
   }
   return send(res, 404, { error: 'not found' });
