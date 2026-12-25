@@ -82,7 +82,12 @@ Claude Code 的對話視窗。不用再盯著終端機，在瀏覽器裡接續�
 | 只規劃 | 只研究和寫計畫，你核准後才動手，並回到原本的授權 |
 | 自動（預設） | 自己判斷，有風險才問 |
 
-不管選哪一種，推送到遠端、部署、大量刪除、改寫 Git 歷史、清空資料庫、執行網路上抓下來的程式這類高風險指令都會先問你，在背景執行的也一樣。指令要執行的腳本（`.sh`、`.ps1`、`.cmd`）和 `npm run` 也會打開來檢查；改會自動執行或放密碼的設定檔（例如 Git hooks、`.ssh`、Claude 的權限設定）一樣先問。這是比對文字來判斷的，不保證攔得到每一種寫法，批准前還是要看一下內容。
+不管選哪一種，推送到遠端、部署、大量刪除、改寫 Git 歷史、清空資料庫、執行網路上抓下來的程式這類高風險指令都會先問你，在背景執行的也一樣。指令要執行的腳本（`.sh`、`.ps1`、`.cmd`）和 `npm run` 也會打開來檢查；改會自動執行或放密碼的設定檔（例如 Git hooks、`.ssh`、Claude 的權限設定）一樣先問。
+另外這些也會先問：刪除或搬走專案以外的檔案、寫進桌面、文件、下載等個人資料夾或系統資料夾、用系統管理員身分執行、安裝軟體，和看不出內容的指令（例如解碼後直接執行）。改別的專案資料夾裡的檔案不會特別問。
+
+按過「以後同類不用問」的，在「設定 → 允許過的操作」看得到，也可以取消；高風險的不受影響，一樣會問。
+
+這是比對文字來判斷的，不保證攔得到每一種寫法，批准前還是要看一下內容。
 
 ## 注意
 
@@ -97,7 +102,7 @@ Claude Code 的對話視窗。不用再盯著終端機，在瀏覽器裡接續�
 - `npm test`：全部自動測試，包含開看不見的瀏覽器實際點過一遍（要有 Edge 或 Chrome、Node 22 以上，沒有就跳過）。用假的 Claude，不花額度。`npm run format` 排版。
 - 只有 `runtime/claude.js` 使用 Claude Agent SDK。剩餘額度用的是 SDK 的實驗性介面，升級 SDK 後要跑 `npm run check-claude`，用真的 Claude 檢查（不送訊息、不花額度；加 `-- --chat` 會多送一則短訊息，確認能對話、危險操作會先問）。
 - 出問題時看 `.data/error.log`。
-- 程式怎麼分：`server.js` 啟動和分派；`lib/routes.js` 畫面會呼叫的功能；`lib/agents.js` 執行對話；`lib/policy.js` 高風險判斷；`lib/core.js` 更新 Claude 核心；`lib/health.js` 健康檢查；`lib/purge.js` 刪除對話；`lib/life.js` 開關視窗、重新啟動、更新；`lib/config.js` 設定檔；`public/` 畫面，載入順序在 `index.html`。
+- 程式怎麼分：`server.js` 啟動和分派；`lib/routes.js` 畫面會呼叫的功能；`lib/agents.js` 執行對話；`lib/policy.js` 和 `lib/scope.js` 高風險判斷；`lib/grants.js` 允許過的操作；`lib/core.js` 更新 Claude 核心；`lib/health.js` 健康檢查；`lib/purge.js` 刪除對話；`lib/life.js` 開關視窗、重新啟動、更新；`lib/config.js` 設定檔；`public/` 畫面，載入順序在 `index.html`。
 
 ## 授權
 

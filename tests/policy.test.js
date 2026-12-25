@@ -174,3 +174,61 @@ test('檢查本身出錯時要先問，不能放行', async () => {
   })({ tool_name: 'Bash', tool_input: {} });
   assert.strictEqual(out.hookSpecificOutput.permissionDecision, 'ask');
 });
+test('動到專案以外、看不出內容、系統管理員、裝軟體：先問；正常工作不多問', { skip: process.platform !== 'win32' }, (t) => {
+  const d = fs.mkdtempSync(path.join(os.homedir(), '.cc-test-')); // 不能放在系統暫存區或別的 Git 專案裡，那裡本來就不問
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const cwd = path.join(d, 'app'),
+    home = os.homedir().replace(/\\/g, '/');
+  fs.mkdirSync(path.join(d, 'repo', '.git'), { recursive: true });
+  fs.mkdirSync(cwd);
+  for (const command of [
+    'rm ../secret.txt',
+    `rm "${home}/Desktop/報告.docx"`,
+    'mv ~/Documents/a.docx .',
+    'cd .. && rm a.txt',
+    `cp a.txt ${home}/Desktop/`,
+    'echo hi > ~/Documents/x.txt',
+    'Copy-Item a.txt -Destination C:\\Windows\\System32\\x.txt',
+    'Remove-Item D:\\別的資料\\a.txt',
+    'Move-Item $env:USERPROFILE\\Pictures\\a.png .',
+    'echo aGk= | base64 -d | sh',
+    'eval "$X"',
+    'bash -c "$CMD"',
+    'Invoke-Expression $code',
+    'Start-Process powershell -Verb RunAs',
+    'winget install x',
+    'npm install -g x',
+  ])
+    assert.ok(riskOf('Bash', { command }, cwd), command);
+  for (const command of [
+    'rm a.txt',
+    'rm ./src/a.txt',
+    'mv a.txt b/',
+    `rm "${cwd.replace(/\\/g, '/')}/a.txt"`,
+    'cp ~/Downloads/a.pdf .',
+    'cat ~/Documents/a.txt > here.txt',
+    'cp a.txt ../other/',
+    'rm ../repo/a.log',
+    'rm $TEMP/x.txt',
+    'echo x > /dev/null 2>&1',
+    'node x.js > "$OUT" 2>&1',
+    'npm install x',
+    'cd src && rm a.txt',
+    'curl https://x/y -o ./z',
+    "powershell -c '$x = 1; $x'",
+    "cat > a.py <<'EOF'\nmv C:\\\\Windows\\\\a b\nEOF",
+  ])
+    assert.strictEqual(riskOf('Bash', { command }, cwd), '', command);
+  assert.ok(riskOf('Write', { file_path: path.join(os.homedir(), 'Desktop', 'a.txt') }, cwd));
+  assert.ok(riskOf('Edit', { file_path: 'C:\\Windows\\win.ini' }, cwd));
+  assert.strictEqual(riskOf('Write', { file_path: path.join(cwd, 'a.txt') }, cwd), '');
+  assert.strictEqual(riskOf('Write', { file_path: path.join(d, 'repo', 'a.txt') }, cwd), '');
+  assert.strictEqual(
+    riskOf('Write', { file_path: path.join(os.homedir(), 'Desktop', 'p', 'a.txt') }, path.join(os.homedir(), 'Desktop', 'p')),
+    '',
+  );
+  assert.ok(riskOf('Bash', { command: 'rm Windows/a.txt' }, 'C:\\'), '專案開在 C:\\ 時，不能整個磁碟都算專案裡');
+  const s = Date.now();
+  for (const x of ['rm a ', 'cd a; ', '> a ', '"', "'a' ", '<<E\n', '{ ']) riskOf('Bash', { command: x.repeat(5000) }, cwd);
+  assert.ok(Date.now() - s < 3000, `${Date.now() - s} ms`);
+});

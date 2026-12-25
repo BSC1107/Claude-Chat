@@ -133,6 +133,18 @@ $('set').onclick = (e) =>
           type: 'button',
           onclick: () => {
             close();
+            grantsBox();
+          },
+        },
+        icon('shield'),
+        '允許過的操作',
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          onclick: () => {
+            close();
             restart();
           },
         },

@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('fs');
 const path = require('path');
 const { open, until, wait } = require('./app');
 const { page, skip } = require('./browser');
@@ -231,6 +232,17 @@ test('畫面：健康檢查、刪除對話', { skip }, async (t) => {
   await p.see(
     `document.querySelector('dialog.health').textContent.includes('一直留著') && document.querySelector('.hn').textContent === '好了'`,
   );
+  await p.click('dialog.health .row button', '關閉');
+  const rules = path.join(a.proj('Shop'), '.claude', 'settings.local.json');
+  fs.mkdirSync(path.dirname(rules));
+  fs.writeFileSync(rules, JSON.stringify({ permissions: { allow: ['Bash(npm test:*)', 'WebSearch'] } }));
+  await p.click('#set');
+  await p.click('.pop button', '允許過的操作');
+  await p.see(`document.querySelectorAll('.hi').length === 2`);
+  await shot('grants');
+  await p.click('.hi button', '取消允許');
+  await p.see(`document.querySelectorAll('.hi').length === 1`);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(rules, 'utf8')).permissions.allow, ['WebSearch']);
   await p.click('dialog.health .row button', '關閉');
 
   await p.click('.it', '首頁輪播圖');
