@@ -26,7 +26,7 @@ const IDLE_MS = 5 * 60000; // 閒置多久讓背後的 Claude 程序休息（省
 const BUILD = (() => { // 啟動當下的程式內容：再點一次 start.cmd 時，用來分辨正在跑的是不是舊版
   const h = crypto.createHash('sha1'); for (const d of ['.', 'lib', 'runtime', 'public']) for (const f of fs.readdirSync(path.join(__dirname, d)).filter((x) => /^(package-lock\.json|.*\.(js|css|html|svg))$/.test(x)).sort()) h.update(d + '/' + f + '\n' + fs.readFileSync(path.join(__dirname, d, f), 'utf8').replace(/\r/g, '')); return h.digest('hex').slice(0, 12);
 })();
-const DEFAULT_MODE = 'auto', DEFAULT_MODEL = 'opus'; // 沒選過時的授權和模型；opus 是最新版 Opus（目前 5.6）。public/app.js 的新對話預設要一致
+const DEFAULT_MODE = 'auto', DEFAULT_MODEL = 'opus'; // 沒選過時的授權和模型；opus 是最新版 Opus（目前 5.6）。public/base.js 的新對話預設要一致
 let MODELS = ['Opus', 'Sonnet', 'Haiku'].map((x) => ({ id: x.toLowerCase(), label: x + '（最新版）', latest: true })); // 還沒查到帳號的清單前先用這份
 const MODES = [{ id: 'default', label: '先問我' }, { id: 'acceptEdits', label: '自動改檔' }, { id: 'plan', label: '只規劃' }, { id: 'auto', label: '自動' }];
 const EFFORTS = [{ id: '', label: '思考：預設' }, { id: 'low', label: '思考：低' }, { id: 'medium', label: '思考：中' }, { id: 'high', label: '思考：高' }, { id: 'xhigh', label: '思考：很高' }, { id: 'max', label: '思考：最高' }];
