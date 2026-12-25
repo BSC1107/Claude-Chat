@@ -27,19 +27,29 @@ const PERMISSION_MODES = ['default', 'acceptEdits', 'plan', 'auto']; // 刻意�
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']; // 思考程度；模型不支援的，Claude Code 會自己降下來
 
 let sdkPromise = null;
-const loadSdk = () => (sdkPromise || (sdkPromise = import('@anthropic-ai/claude-agent-sdk')));
+const loadSdk = () => sdkPromise || (sdkPromise = import('@anthropic-ai/claude-agent-sdk'));
 
 // 可以一邊執行一邊塞新訊息進去的輸入佇列（SDK 的 streaming input）
 function makeInbox() {
-  const items = []; let wake = null; let closed = false;
+  const items = [];
+  let wake = null;
+  let closed = false;
   return {
-    push(m) { items.push(m); if (wake) wake(); },
-    close() { closed = true; if (wake) wake(); },
+    push(m) {
+      items.push(m);
+      if (wake) wake();
+    },
+    close() {
+      closed = true;
+      if (wake) wake();
+    },
     async *[Symbol.asyncIterator]() {
       for (;;) {
         while (items.length) yield items.shift();
         if (closed) return;
-        await new Promise((r) => { wake = r; });
+        await new Promise((r) => {
+          wake = r;
+        });
         wake = null;
       }
     },
@@ -54,8 +64,10 @@ function normalize(m) {
   if (m.parent_tool_use_id) return [{ type: 'Activity' }]; // 子代理的內部訊息：只算有動靜，不顯示
   if (m.type === 'stream_event') {
     const ev = m.event || {};
-    if (ev.type === 'content_block_start' && ev.content_block && ev.content_block.type === 'thinking') return [{ type: 'Thinking', working: true }];
-    if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') return [{ type: 'OutputDelta', text: ev.delta.text, working: true }];
+    if (ev.type === 'content_block_start' && ev.content_block && ev.content_block.type === 'thinking')
+      return [{ type: 'Thinking', working: true }];
+    if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta')
+      return [{ type: 'OutputDelta', text: ev.delta.text, working: true }];
     return [{ type: 'Activity', working: true }];
   }
   if (m.type === 'assistant') {
@@ -66,28 +78,55 @@ function normalize(m) {
       else if (b.type === 'tool_use') out.push({ type: 'ToolStarted', id: b.id || '', name: b.name, input: b.input || {}, working: true });
     }
     const u = (m.message && m.message.usage) || {};
-    out.push({ type: 'MessageDone', working: true, context: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) }); // context：這段對話目前有多長（token）
+    out.push({
+      type: 'MessageDone',
+      working: true,
+      context: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0),
+    }); // context：這段對話目前有多長（token）
     return out;
   }
-  if (m.type === 'user' && m.message && Array.isArray(m.message.content)) { // 工具執行結果
+  if (m.type === 'user' && m.message && Array.isArray(m.message.content)) {
+    // 工具執行結果
     const out = [];
-    for (const b of m.message.content) if (b && b.type === 'tool_result') {
-      const text = typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.filter((x) => x && x.type === 'text').map((x) => x.text).join('\n') : '';
-      out.push({ type: 'ToolFinished', id: b.tool_use_id || '', isError: !!b.is_error, output: text.slice(0, 2000) });
-    }
+    for (const b of m.message.content)
+      if (b && b.type === 'tool_result') {
+        const text =
+          typeof b.content === 'string'
+            ? b.content
+            : Array.isArray(b.content)
+              ? b.content
+                  .filter((x) => x && x.type === 'text')
+                  .map((x) => x.text)
+                  .join('\n')
+              : '';
+        out.push({ type: 'ToolFinished', id: b.tool_use_id || '', isError: !!b.is_error, output: text.slice(0, 2000) });
+      }
     return out.length ? out : [{ type: 'Activity' }];
   }
-  if (m.type === 'system' && m.subtype === 'compact_boundary') return [{ type: 'Compacted', context: (m.compact_metadata && m.compact_metadata.post_tokens) || 0 }];
+  if (m.type === 'system' && m.subtype === 'compact_boundary')
+    return [{ type: 'Compacted', context: (m.compact_metadata && m.compact_metadata.post_tokens) || 0 }];
   if (m.type === 'result') {
     const ok = m.subtype === 'success' && !m.is_error;
     const u = m.usage || {};
-    return [{
-      type: ok ? 'RunCompleted' : 'RunFailed', ok,
-      reason: ok ? '' : String((typeof m.result === 'string' && m.result) || m.subtype || 'error'),
-      windows: Object.fromEntries(Object.entries(m.modelUsage || {}).filter(([, v]) => v && v.contextWindow).map(([k, v]) => [k, v.contextWindow])), // 各模型的對話長度上限
-      usage: { input: u.input_tokens || 0, output: u.output_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0 },
-      costUsd: typeof m.total_cost_usd === 'number' ? m.total_cost_usd : null, // 估算值，不是帳單
-    }];
+    return [
+      {
+        type: ok ? 'RunCompleted' : 'RunFailed',
+        ok,
+        reason: ok ? '' : String((typeof m.result === 'string' && m.result) || m.subtype || 'error'),
+        windows: Object.fromEntries(
+          Object.entries(m.modelUsage || {})
+            .filter(([, v]) => v && v.contextWindow)
+            .map(([k, v]) => [k, v.contextWindow]),
+        ), // 各模型的對話長度上限
+        usage: {
+          input: u.input_tokens || 0,
+          output: u.output_tokens || 0,
+          cacheWrite: u.cache_creation_input_tokens || 0,
+          cacheRead: u.cache_read_input_tokens || 0,
+        },
+        costUsd: typeof m.total_cost_usd === 'number' ? m.total_cost_usd : null, // 估算值，不是帳單
+      },
+    ];
   }
   return [{ type: 'Activity' }];
 }
@@ -96,19 +135,35 @@ function normalize(m) {
 async function buildCustomTools(spec) {
   const sdk = await loadSdk();
   // handler 回傳文字；或 { text, image: { type: 'image/png', data: base64 } }，讓 AI 也看得到圖（例如截圖）
-  const out = (t) => (t && typeof t === 'object' && t.image
-    ? { content: [{ type: 'text', text: String(t.text || '') }, { type: 'image', data: t.image.data, mimeType: t.image.type }] }
-    : { content: [{ type: 'text', text: String(t) }] });
-  const server = sdk.createSdkMcpServer({ name: spec.server, version: '1.0.0',
-    tools: spec.tools.map((t) => sdk.tool(t.name, t.description, t.schema, async (args) => out(await t.handler(args || {})))) });
+  const out = (t) =>
+    t && typeof t === 'object' && t.image
+      ? {
+          content: [
+            { type: 'text', text: String(t.text || '') },
+            { type: 'image', data: t.image.data, mimeType: t.image.type },
+          ],
+        }
+      : { content: [{ type: 'text', text: String(t) }] };
+  const server = sdk.createSdkMcpServer({
+    name: spec.server,
+    version: '1.0.0',
+    tools: spec.tools.map((t) => sdk.tool(t.name, t.description, t.schema, async (args) => out(await t.handler(args || {})))),
+  });
   return { mcpServers: { [spec.server]: server }, allowedTools: spec.tools.map((t) => `mcp__${spec.server}__${t.name}`) };
 }
 // 平台的工具政策 → SDK 的 PreToolUse hook。onPreTool(name, input) 回傳 { deny: 理由 } 就擋下、{ ask: 理由 } 就一定請示（授權模式再寬也一樣）；檢查出錯時也請示，不默默放行
 function preToolHook(onPreTool) {
   return async (input) => {
-    let r = null; try { r = await onPreTool(input.tool_name, input.tool_input || {}); } catch { r = { ask: '安全檢查出錯，請自己確認' }; }
-    if (r && r.deny) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: String(r.deny) } };
-    if (r && r.ask) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: String(r.ask) } };
+    let r = null;
+    try {
+      r = await onPreTool(input.tool_name, input.tool_input || {});
+    } catch {
+      r = { ask: '安全檢查出錯，請自己確認' };
+    }
+    if (r && r.deny)
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: String(r.deny) } };
+    if (r && r.ask)
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: String(r.ask) } };
     return {};
   };
 }
@@ -124,74 +179,186 @@ async function start(o) {
   const sdk = await loadSdk();
   const inbox = makeInbox();
   const options = {
-    cwd: o.cwd, permissionMode: PERMISSION_MODES.includes(o.permissionMode) ? o.permissionMode : 'default',
-    includePartialMessages: true, stderr: () => {},
+    cwd: o.cwd,
+    permissionMode: PERMISSION_MODES.includes(o.permissionMode) ? o.permissionMode : 'default',
+    includePartialMessages: true,
+    stderr: () => {},
     canUseTool: (name, input, opts) => o.onApproval(name, input, opts || {}),
   };
-  if (o.resume) options.resume = o.sessionId; else options.sessionId = o.sessionId;
+  if (o.resume) options.resume = o.sessionId;
+  else options.sessionId = o.sessionId;
   if (o.model) options.model = o.model;
   if (EFFORTS.includes(o.effort)) options.effort = o.effort; // 沒給就用模型的預設
   if (o.extraDirs && o.extraDirs.length) options.additionalDirectories = [...o.extraDirs];
   if (o.appendSystemPrompt) options.systemPrompt = { type: 'preset', preset: 'claude_code', append: o.appendSystemPrompt };
   if (o.toolPolicy === 'readonly') options.tools = READONLY_TOOLS;
   if (o.customTools) Object.assign(options, await buildCustomTools(o.customTools));
-  if (o.onPreTool) options.hooks = { PreToolUse: [{ matcher: o.preToolMatcher || 'Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell', hooks: [preToolHook(o.onPreTool)] }] };
+  if (o.onPreTool)
+    options.hooks = {
+      PreToolUse: [{ matcher: o.preToolMatcher || 'Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell', hooks: [preToolHook(o.onPreTool)] }],
+    };
   const q = sdk.query({ prompt: inbox, options });
   return {
     provider: ID,
     send(text, images) {
       const imgs = Array.isArray(images) ? images : [];
-      const content = imgs.length ? [{ type: 'text', text }, ...imgs.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.type, data: im.data } }))] : text;
-      inbox.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: o.sessionId, origin: { kind: 'human' } });
+      const content = imgs.length
+        ? [{ type: 'text', text }, ...imgs.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.type, data: im.data } }))]
+        : text;
+      inbox.push({
+        type: 'user',
+        message: { role: 'user', content },
+        parent_tool_use_id: null,
+        session_id: o.sessionId,
+        origin: { kind: 'human' },
+      });
     },
-    async *events() { for await (const m of q) for (const e of normalize(m)) yield e; },
+    async *events() {
+      for await (const m of q) for (const e of normalize(m)) yield e;
+    },
     cancel: () => q.interrupt(),
     setModel: (m) => q.setModel(m || undefined),
     setPermissionMode: (m) => q.setPermissionMode(m),
     setEffort: (e) => q.applyFlagSettings({ effortLevel: e || null }), // 下一則訊息起生效；空的是回到模型預設
     commands: () => q.supportedCommands(),
     endInput: () => inbox.close(), // 不再送新訊息：手上的做完就結束程序
-    close() { try { q.close(); } catch { /* 已經停了 */ } inbox.close(); },
+    close() {
+      try {
+        q.close();
+      } catch {
+        /* 已經停了 */
+      }
+      inbox.close();
+    },
   };
 }
 
 // 方案剩餘額度（SDK 實驗性介面；SDK 升級時要重測）。回傳 SDK 原始結果
 async function rateLimits(cwd) {
   const sdk = await loadSdk();
-  let wake; const idle = new Promise((r) => { wake = r; });
-  const inbox = { [Symbol.asyncIterator]() { return { next: () => idle.then(() => ({ done: true, value: undefined })) }; } };
+  let wake;
+  const idle = new Promise((r) => {
+    wake = r;
+  });
+  const inbox = {
+    [Symbol.asyncIterator]() {
+      return { next: () => idle.then(() => ({ done: true, value: undefined })) };
+    },
+  };
   const q = sdk.query({ prompt: inbox, options: { cwd, tools: [], settingSources: [] } });
-  (async () => { try { for await (const m of q) void m; } catch { /* 查完就關 */ } })();
+  (async () => {
+    try {
+      for await (const m of q) void m;
+    } catch {
+      /* 查完就關 */
+    }
+  })();
   try {
     return await Promise.race([
       q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }),
       new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 30000)),
     ]);
-  } finally { wake(); try { q.close(); } catch { /* 已關 */ } }
+  } finally {
+    wake();
+    try {
+      q.close();
+    } catch {
+      /* 已關 */
+    }
+  }
 }
 
 // 這個帳號可以選的模型，和可以用的 / 指令（不送訊息、不花額度）。latest：true 是「最新版」別名，false 是指定的舊版本
 async function catalog(cwd) {
   const sdk = await loadSdk();
-  let wake; const idle = new Promise((r) => { wake = r; });
-  const q = sdk.query({ prompt: { [Symbol.asyncIterator]() { return { next: () => idle.then(() => ({ done: true, value: undefined })) }; } }, options: { cwd } });
-  (async () => { try { for await (const m of q) void m; } catch { /* 查完就關 */ } })();
+  let wake;
+  const idle = new Promise((r) => {
+    wake = r;
+  });
+  const q = sdk.query({
+    prompt: {
+      [Symbol.asyncIterator]() {
+        return { next: () => idle.then(() => ({ done: true, value: undefined })) };
+      },
+    },
+    options: { cwd },
+  });
+  (async () => {
+    try {
+      for await (const m of q) void m;
+    } catch {
+      /* 查完就關 */
+    }
+  })();
   try {
-    const [list, commands] = await Promise.race([Promise.all([q.supportedModels(), q.supportedCommands()]), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 30000))]);
-    return { commands, models: list.filter((m) => m && m.value && m.value !== 'default').map((m) => ({ id: m.value, label: m.displayName || m.value, latest: !m.overflow, efforts: m.supportsEffort ? m.supportedEffortLevels || EFFORTS : [] })) };
-  } finally { wake(); try { q.close(); } catch { /* 已關 */ } }
+    const [list, commands] = await Promise.race([
+      Promise.all([q.supportedModels(), q.supportedCommands()]),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 30000)),
+    ]);
+    return {
+      commands,
+      models: list
+        .filter((m) => m && m.value && m.value !== 'default')
+        .map((m) => ({
+          id: m.value,
+          label: m.displayName || m.value,
+          latest: !m.overflow,
+          efforts: m.supportsEffort ? m.supportedEffortLevels || EFFORTS : [],
+        })),
+    };
+  } finally {
+    wake();
+    try {
+      q.close();
+    } catch {
+      /* 已關 */
+    }
+  }
 }
 
 // 健康檢查：SDK 裝了沒、版本、載不載得起來、這台電腦有沒有登入（看登入檔或環境變數，不送任何請求、不花用量）
 async function health() {
   const out = { id: ID, name: 'Claude Code', ok: false, version: '', login: false, detail: '' };
-  try { out.version = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'node_modules', '@anthropic-ai', 'claude-agent-sdk', 'package.json'), 'utf8')).version || ''; } catch { out.detail = '找不到 @anthropic-ai/claude-agent-sdk（請在專案資料夾執行 npm install）'; return out; }
-  try { await loadSdk(); } catch (err) { out.detail = 'SDK 載入失敗：' + err.message; return out; }
+  try {
+    out.version =
+      JSON.parse(
+        require('fs').readFileSync(
+          require('path').join(__dirname, '..', 'node_modules', '@anthropic-ai', 'claude-agent-sdk', 'package.json'),
+          'utf8',
+        ),
+      ).version || '';
+  } catch {
+    out.detail = '找不到 @anthropic-ai/claude-agent-sdk（請在專案資料夾執行 npm install）';
+    return out;
+  }
+  try {
+    await loadSdk();
+  } catch (err) {
+    out.detail = 'SDK 載入失敗：' + err.message;
+    return out;
+  }
   const home = require('os').homedir();
-  out.login = !!(process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_CODE_OAUTH_TOKEN) || require('fs').existsSync(require('path').join(process.env.CLAUDE_CONFIG_DIR || require('path').join(home, '.claude'), '.credentials.json'));
+  out.login =
+    !!(process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_CODE_OAUTH_TOKEN) ||
+    require('fs').existsSync(
+      require('path').join(process.env.CLAUDE_CONFIG_DIR || require('path').join(home, '.claude'), '.credentials.json'),
+    );
   out.ok = true;
-  out.detail = out.login ? '可以使用' : '沒找到登入資料（Windows／Linux 看 ~/.claude/.credentials.json；macOS 存在鑰匙圈，這裡看不到也可能正常）';
+  out.detail = out.login
+    ? '可以使用'
+    : '沒找到登入資料（Windows／Linux 看 ~/.claude/.credentials.json；macOS 存在鑰匙圈，這裡看不到也可能正常）';
   return out;
 }
 
-module.exports = { health, preToolHook, id: ID, capabilities: CAPABILITIES, permissionModes: PERMISSION_MODES, start, normalize, rateLimits, catalog, makeInbox };
+module.exports = {
+  health,
+  preToolHook,
+  id: ID,
+  capabilities: CAPABILITIES,
+  permissionModes: PERMISSION_MODES,
+  start,
+  normalize,
+  rateLimits,
+  catalog,
+  makeInbox,
+};

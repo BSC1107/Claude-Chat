@@ -7,57 +7,174 @@ const { page, skip } = require('./browser');
 const SHOTS = process.env.CHAT_SHOTS; // 給了資料夾就順便存截圖，改版時可以看
 
 const setup = async (t) => {
-  const a = await open(t), long = Array.from({ length: 60 }, (_, i) => `第 ${i + 1} 行`).join('\n\n');
-  const ids = { a: a.chat('Shop', '結帳金額算錯', ['查一下運費', long], 5), b: a.chat('Shop', '首頁輪播圖', ['改成自動播放', '完成，改了**兩個**地方'], 60 * 24 * 3), c: a.chat('Blog', '文章分頁', ['加上分頁', '好了'], 60 * 24 * 90) }, p = await page(t, a);
+  const a = await open(t),
+    long = Array.from({ length: 60 }, (_, i) => `第 ${i + 1} 行`).join('\n\n');
+  const ids = {
+      a: a.chat('Shop', '結帳金額算錯', ['查一下運費', long], 5),
+      b: a.chat('Shop', '首頁輪播圖', ['改成自動播放', '完成，改了**兩個**地方'], 60 * 24 * 3),
+      c: a.chat('Blog', '文章分頁', ['加上分頁', '好了'], 60 * 24 * 90),
+    },
+    p = await page(t, a);
   return { a, ids, p, shot: async (n) => SHOTS && p.shot(path.join(SHOTS, n + '.png')) };
 };
-const send = async (p, text) => { await p.js(`$('ta').focus()`); await p.type(text); await p.key('Enter'); };
+const send = async (p, text) => {
+  await p.js(`$('ta').focus()`);
+  await p.type(text);
+  await p.key('Enter');
+};
 
 test('畫面：送訊息、換授權和模型、批准、叫停', { skip }, async (t) => {
   const { ids, p, a, shot } = await setup(t);
-  await p.click('.it', '結帳金額算錯'); await p.see(`$('msgs').textContent.includes('查一下運費')`); await shot('chat');
-  await send(p, '你好'); await p.see(`$('msgs').textContent.includes('收到：你好')`);
-  await p.click('#omode'); await p.click('.pop button', '只規劃'); await until(async () => (await a.one(ids.a)).mode === 'plan', '授權改成只規劃');
-  await p.js(`$('ta').focus()`); await p.key('Tab', { shift: true }); await until(async () => (await a.one(ids.a)).mode === 'auto', 'Shift+Tab 換授權');
-  await p.click('#omodel'); await shot('model'); await p.click('.pop button', 'Haiku'); await until(async () => (await a.one(ids.a)).model === 'haiku', '換模型'); await p.key('Escape'); assert.strictEqual(await p.js('document.activeElement.id'), 'omodel');
-  await send(p, '批准'); await p.see(`!!document.querySelector('.card.perm')`); await shot('approve');
-  await p.js(`$('log').scrollTop = 0`); await p.see(`!$('latest').hidden && $('latest').textContent === '有事等你處理'`); await wait(600);
-  await p.key('y', { alt: true }); await p.see(`$('msgs').textContent.includes('已批准')`);
-  await send(p, '危險'); await p.see(`!!document.querySelector('.card.risk')`); await wait(600); await p.key('y', { alt: true }); await wait(300); assert.ok(await p.js(`!!document.querySelector('.card.risk')`), '高風險的不能用鍵盤批准'); await shot('risk');
-  await p.key('x', { alt: true }); await p.see(`$('msgs').textContent.includes('被拒絕')`);
-  await send(p, '慢'); await p.see(`$('prog').textContent.includes('閱讀 cart.js') && /秒/.test($('prog').textContent)`); await shot('working'); await p.js(`$('ta').focus()`); await p.key('Escape'); await p.see(`!$('prog').textContent && $('msgs').textContent.includes('已叫停')`);
+  await p.click('.it', '結帳金額算錯');
+  await p.see(`$('msgs').textContent.includes('查一下運費')`);
+  await shot('chat');
+  await send(p, '你好');
+  await p.see(`$('msgs').textContent.includes('收到：你好')`);
+  await p.click('#omode');
+  await p.click('.pop button', '只規劃');
+  await until(async () => (await a.one(ids.a)).mode === 'plan', '授權改成只規劃');
+  await p.js(`$('ta').focus()`);
+  await p.key('Tab', { shift: true });
+  await until(async () => (await a.one(ids.a)).mode === 'auto', 'Shift+Tab 換授權');
+  await p.click('#omodel');
+  await shot('model');
+  await p.click('.pop button', 'Haiku');
+  await until(async () => (await a.one(ids.a)).model === 'haiku', '換模型');
+  await p.key('Escape');
+  assert.strictEqual(await p.js('document.activeElement.id'), 'omodel');
+  await send(p, '批准');
+  await p.see(`!!document.querySelector('.card.perm')`);
+  await shot('approve');
+  await p.js(`$('log').scrollTop = 0`);
+  await p.see(`!$('latest').hidden && $('latest').textContent === '有事等你處理'`);
+  await wait(600);
+  await p.key('y', { alt: true });
+  await p.see(`$('msgs').textContent.includes('已批准')`);
+  await send(p, '危險');
+  await p.see(`!!document.querySelector('.card.risk')`);
+  await wait(600);
+  await p.key('y', { alt: true });
+  await wait(300);
+  assert.ok(await p.js(`!!document.querySelector('.card.risk')`), '高風險的不能用鍵盤批准');
+  await shot('risk');
+  await p.key('x', { alt: true });
+  await p.see(`$('msgs').textContent.includes('被拒絕')`);
+  await send(p, '慢');
+  await p.see(`$('prog').textContent.includes('閱讀 cart.js') && /秒/.test($('prog').textContent)`);
+  await shot('working');
+  await p.js(`$('ta').focus()`);
+  await p.key('Escape');
+  await p.see(`!$('prog').textContent && $('msgs').textContent.includes('已叫停')`);
   assert.deepStrictEqual(p.errors, []);
 });
 test('畫面：清單、搜尋、新對話、多選、設定、窄視窗', { skip }, async (t) => {
   const { p, a, shot } = await setup(t);
-  const groups = await p.js(`[...document.querySelectorAll('#list > .sec')].map((x) => x.textContent)`); assert.match(groups.join(), /^(今天|昨天),7 天內,更早$/); // 半夜跑測試時，5 分鐘前會是昨天
-  await p.key('k', { ctrl: true }); await p.type('自動播放'); await p.click('.it', '首頁輪播圖'); await p.see(`$('msgs').textContent.includes('改了兩個地方')`); await p.js(`$('q').value = ''; deepFind()`);
-  await p.key('k', { ctrl: true }); await p.type('文章'); await wait(100); await p.key('Enter'); await p.see(`cur() && cur().title === '文章分頁'`); await p.js(`$('q').value = ''; deepFind()`); // 只用鍵盤也能找到和打開
-  await p.key('k', { ctrl: true }); await p.key('ArrowDown'); await p.key('ArrowDown'); const on = await p.js('document.activeElement.dataset.sid'); assert.ok(on); await p.js(`$('list')._s = ''; drawSide()`); assert.strictEqual(await p.js('document.activeElement.dataset.sid'), on, '清單重畫後焦點還在');
-  assert.strictEqual(await p.js(`md('| 指令 | 說明 |\\n|---|---|\\n| \`a | b\` | x \\\\| y |').querySelectorAll('td').length`), 2, '表格格子裡可以有直線');
-  await p.key('n', { alt: true }); await p.see(`!!document.querySelector('.start')`); await shot('new'); await p.click('.projs button', 'Blog'); await send(p, '新的事'); await p.see(`$('msgs').textContent.includes('收到：新的事')`); assert.strictEqual((await a.state()).sessions.find((s) => s.title === '新的事').cwd, a.proj('Blog'));
-  await p.click('#multi'); await p.see(`!$('bulk').hidden`); await p.click('#multi'); await p.see(`$('bulk').hidden`);
-  await p.click('#set'); await shot('settings'); await p.click('.pop button', 'A＋'); assert.strictEqual(await p.js('localStorage.zoom'), '110'); await p.click('.pop button', '淺色'); assert.ok(await p.js(`document.documentElement.classList.contains('light')`)); await shot('light'); await p.key('Escape');
-  await p.size(400, 740); await p.see(`getComputedStyle($('side')).visibility === 'hidden'`); assert.ok(await p.js('document.documentElement.scrollWidth <= innerWidth'), '窄視窗不能左右捲'); await shot('narrow');
-  await p.click('.navb'); await p.see(`getComputedStyle($('side')).visibility === 'visible'`); await wait(300); await p.click('.it', '首頁輪播圖'); await p.see(`!document.body.classList.contains('nav')`);
+  const groups = await p.js(`[...document.querySelectorAll('#list > .sec')].map((x) => x.textContent)`);
+  assert.match(groups.join(), /^(今天|昨天),7 天內,更早$/); // 半夜跑測試時，5 分鐘前會是昨天
+  await p.key('k', { ctrl: true });
+  await p.type('自動播放');
+  await p.click('.it', '首頁輪播圖');
+  await p.see(`$('msgs').textContent.includes('改了兩個地方')`);
+  await p.js(`$('q').value = ''; deepFind()`);
+  await p.key('k', { ctrl: true });
+  await p.type('文章');
+  await wait(100);
+  await p.key('Enter');
+  await p.see(`cur() && cur().title === '文章分頁'`);
+  await p.js(`$('q').value = ''; deepFind()`); // 只用鍵盤也能找到和打開
+  await p.key('k', { ctrl: true });
+  await p.key('ArrowDown');
+  await p.key('ArrowDown');
+  const on = await p.js('document.activeElement.dataset.sid');
+  assert.ok(on);
+  await p.js(`$('list')._s = ''; drawSide()`);
+  assert.strictEqual(await p.js('document.activeElement.dataset.sid'), on, '清單重畫後焦點還在');
+  assert.strictEqual(
+    await p.js(`md('| 指令 | 說明 |\\n|---|---|\\n| \`a | b\` | x \\\\| y |').querySelectorAll('td').length`),
+    2,
+    '表格格子裡可以有直線',
+  );
+  await p.key('n', { alt: true });
+  await p.see(`!!document.querySelector('.start')`);
+  await shot('new');
+  await p.click('.projs button', 'Blog');
+  await send(p, '新的事');
+  await p.see(`$('msgs').textContent.includes('收到：新的事')`);
+  assert.strictEqual((await a.state()).sessions.find((s) => s.title === '新的事').cwd, a.proj('Blog'));
+  await p.click('#multi');
+  await p.see(`!$('bulk').hidden`);
+  await p.click('#multi');
+  await p.see(`$('bulk').hidden`);
+  await p.click('#set');
+  await shot('settings');
+  await p.click('.pop button', 'A＋');
+  assert.strictEqual(await p.js('localStorage.zoom'), '110');
+  await p.click('.pop button', '淺色');
+  assert.ok(await p.js(`document.documentElement.classList.contains('light')`));
+  await shot('light');
+  await p.key('Escape');
+  await p.size(400, 740);
+  await p.see(`getComputedStyle($('side')).visibility === 'hidden'`);
+  assert.ok(await p.js('document.documentElement.scrollWidth <= innerWidth'), '窄視窗不能左右捲');
+  await shot('narrow');
+  await p.click('.navb');
+  await p.see(`getComputedStyle($('side')).visibility === 'visible'`);
+  await wait(300);
+  await p.click('.it', '首頁輪播圖');
+  await p.see(`!document.body.classList.contains('nav')`);
   assert.deepStrictEqual(p.errors, []);
 });
 test('畫面：做完再重新啟動，換好後畫面自己更新，剛完成的標記和草稿還在', { skip }, async (t) => {
-  const { p, ids, a, shot } = await setup(t), pid = (await a.state()).pid;
-  await p.click('.it', '首頁輪播圖'); await a.post('/api/send', { sid: ids.a, text: '慢' }); await p.see(`state.sessions.some(busy)`);
-  await p.click('#set'); await p.click('.pop button', '重新啟動'); await shot('restart'); await p.click('dialog button', '做完再重新啟動'); await p.see(`$('later').textContent.includes('還有 1 段對話')`); await shot('later');
-  await p.js(`$('ta').focus()`); await p.type('打到一半'); await a.post('/api/send', { sid: ids.a, text: '好了' });
-  await until(async () => (await a.state()).pid !== pid, '重新啟動'); await p.see(`!!state && state.pid !== ${pid} && firstPid === state.pid`, '畫面換新');
-  assert.ok(await p.js(`$('later').hidden && $('ta').value === '打到一半' && unread.has('${ids.a}')`)); assert.ok(await p.js(`!!document.querySelector('.itw.done')`)); await p.js(`(unread.add('gone'), load())`); assert.ok(!(await p.js(`unread.has('gone')`)), '已經刪掉的對話不留標記'); assert.deepStrictEqual(p.errors, []);
+  const { p, ids, a, shot } = await setup(t),
+    pid = (await a.state()).pid;
+  await p.click('.it', '首頁輪播圖');
+  await a.post('/api/send', { sid: ids.a, text: '慢' });
+  await p.see(`state.sessions.some(busy)`);
+  await p.click('#set');
+  await p.click('.pop button', '重新啟動');
+  await shot('restart');
+  await p.click('dialog button', '做完再重新啟動');
+  await p.see(`$('later').textContent.includes('還有 1 段對話')`);
+  await shot('later');
+  await p.js(`$('ta').focus()`);
+  await p.type('打到一半');
+  await a.post('/api/send', { sid: ids.a, text: '好了' });
+  await until(async () => (await a.state()).pid !== pid, '重新啟動');
+  await p.see(`!!state && state.pid !== ${pid} && firstPid === state.pid`, '畫面換新');
+  assert.ok(await p.js(`$('later').hidden && $('ta').value === '打到一半' && unread.has('${ids.a}')`));
+  assert.ok(await p.js(`!!document.querySelector('.itw.done')`));
+  await p.js(`(unread.add('gone'), load())`);
+  assert.ok(!(await p.js(`unread.has('gone')`)), '已經刪掉的對話不留標記');
+  assert.deepStrictEqual(p.errors, []);
 });
 test('畫面：點進等批准的對話，批准按鈕直接看得到；往上捲時不會被拉回去', { skip }, async (t) => {
-  const a = await open(t), long = Array.from({ length: 80 }, (_, i) => `第 ${i} 行`).join('\n\n'), sid = a.chat('Shop', '等批准', ['看圖', `${long}\n\ns0.png s1.png s2.png\n\n結尾`], 5); a.chat('Shop', '別段', ['問', '答'], 9);
-  const p = await page(t, a); for (const i of [0, 1, 2]) await p.shot(path.join(a.proj('Shop'), `s${i}.png`)); // 圖片比較晚載入，會把內容撐高
-  await p.click('.it', '別段'); await a.post('/api/send', { sid, text: '批准' }); await until(async () => (await a.state()).decisions[0], '等批准');
+  const a = await open(t),
+    long = Array.from({ length: 80 }, (_, i) => `第 ${i} 行`).join('\n\n'),
+    sid = a.chat('Shop', '等批准', ['看圖', `${long}\n\ns0.png s1.png s2.png\n\n結尾`], 5);
+  a.chat('Shop', '別段', ['問', '答'], 9);
+  const p = await page(t, a);
+  for (const i of [0, 1, 2]) await p.shot(path.join(a.proj('Shop'), `s${i}.png`)); // 圖片比較晚載入，會把內容撐高
+  await p.click('.it', '別段');
+  await a.post('/api/send', { sid, text: '批准' });
+  await until(async () => (await a.state()).decisions[0], '等批准');
   for (let i = 0; i < 3; i++) {
-    await p.click('.it', '等批准'); await p.see(`[...document.querySelectorAll('.shots img')].filter((x) => x.complete && x.naturalWidth).length === 3`, '圖片載入'); await wait(300);
-    assert.ok(await p.js(`document.querySelector('.card .primary').getBoundingClientRect().bottom <= $('foot').getBoundingClientRect().top`), '批准按鈕要在畫面裡'); if (i < 2) await p.click('.it', '別段');
+    await p.click('.it', '等批准');
+    await p.see(`[...document.querySelectorAll('.shots img')].filter((x) => x.complete && x.naturalWidth).length === 3`, '圖片載入');
+    await wait(300);
+    assert.ok(
+      await p.js(`document.querySelector('.card .primary').getBoundingClientRect().bottom <= $('foot').getBoundingClientRect().top`),
+      '批准按鈕要在畫面裡',
+    );
+    if (i < 2) await p.click('.it', '別段');
   }
-  await p.js(`($('msgs').style.paddingBottom = '300px', $('log').dispatchEvent(new Event('scroll')))`); await wait(200); assert.ok(await p.js(`atEnd && $('log').scrollHeight - $('log').scrollTop - $('log').clientHeight < 2`), '內容變高時要繼續跟到底'); // 圖片剛好在捲動時載入
-  await p.js(`$('log').scrollTop -= 600`); await wait(200); const at = await p.js(`$('log').scrollTop`); await p.js('load()'); await wait(300); assert.strictEqual(await p.js(`$('log').scrollTop`), at); assert.deepStrictEqual(p.errors, []);
+  await p.js(`($('msgs').style.paddingBottom = '300px', $('log').dispatchEvent(new Event('scroll')))`);
+  await wait(200);
+  assert.ok(await p.js(`atEnd && $('log').scrollHeight - $('log').scrollTop - $('log').clientHeight < 2`), '內容變高時要繼續跟到底'); // 圖片剛好在捲動時載入
+  await p.js(`$('log').scrollTop -= 600`);
+  await wait(200);
+  const at = await p.js(`$('log').scrollTop`);
+  await p.js('load()');
+  await wait(300);
+  assert.strictEqual(await p.js(`$('log').scrollTop`), at);
+  assert.deepStrictEqual(p.errors, []);
 });

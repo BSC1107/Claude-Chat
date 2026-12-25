@@ -7,22 +7,94 @@ const net = require('net');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const freePort = () => new Promise((ok) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
-async function until(fn, what, ms = 15000) { const end = Date.now() + ms; let v; while (Date.now() < end) { try { v = await fn(); if (v) return v; } catch { /* 還沒好 */ } await wait(100); } throw new Error('等不到：' + what); }
+const freePort = () =>
+  new Promise((ok) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => ok(port));
+    });
+  });
+async function until(fn, what, ms = 15000) {
+  const end = Date.now() + ms;
+  let v;
+  while (Date.now() < end) {
+    try {
+      v = await fn();
+      if (v) return v;
+    } catch {
+      /* 還沒好 */
+    }
+    await wait(100);
+  }
+  throw new Error('等不到：' + what);
+}
 async function open(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-test-')), cfg = path.join(dir, 'claude'), port = await freePort(), url = `http://127.0.0.1:${port}`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-test-')),
+    cfg = path.join(dir, 'claude'),
+    port = await freePort(),
+    url = `http://127.0.0.1:${port}`;
   const chat = (proj, title, msgs, minutes) => {
-    const cwd = path.join(dir, proj), sid = crypto.randomUUID(), d = path.join(cfg, 'projects', proj); fs.mkdirSync(cwd, { recursive: true }); fs.mkdirSync(d, { recursive: true });
-    const at = Date.now() - minutes * 60000, L = msgs.map((x, i) => ({ type: i % 2 ? 'assistant' : 'user', cwd, timestamp: new Date(at + i).toISOString(), message: { content: i % 2 ? [{ type: 'text', text: x }] : x } })); L.push({ type: 'ai-title', aiTitle: title });
-    const f = path.join(d, sid + '.jsonl'); fs.writeFileSync(f, L.map((x) => JSON.stringify(x)).join('\n') + '\n'); fs.utimesSync(f, at / 1000, at / 1000); return sid;
+    const cwd = path.join(dir, proj),
+      sid = crypto.randomUUID(),
+      d = path.join(cfg, 'projects', proj);
+    fs.mkdirSync(cwd, { recursive: true });
+    fs.mkdirSync(d, { recursive: true });
+    const at = Date.now() - minutes * 60000,
+      L = msgs.map((x, i) => ({
+        type: i % 2 ? 'assistant' : 'user',
+        cwd,
+        timestamp: new Date(at + i).toISOString(),
+        message: { content: i % 2 ? [{ type: 'text', text: x }] : x },
+      }));
+    L.push({ type: 'ai-title', aiTitle: title });
+    const f = path.join(d, sid + '.jsonl');
+    fs.writeFileSync(f, L.map((x) => JSON.stringify(x)).join('\n') + '\n');
+    fs.utimesSync(f, at / 1000, at / 1000);
+    return sid;
   };
-  const env = { ...process.env, CLAUDE_CONFIG_DIR: cfg, CHAT_PORT: String(port), CHAT_DATA: path.join(dir, 'data'), CHAT_STOP_MS: '1500', NODE_OPTIONS: `--require "${path.join(__dirname, 'fake-claude.js').replace(/\\/g, '/')}"` }; delete env.NODE_TEST_CONTEXT;
+  const env = {
+    ...process.env,
+    CLAUDE_CONFIG_DIR: cfg,
+    CHAT_PORT: String(port),
+    CHAT_DATA: path.join(dir, 'data'),
+    CHAT_STOP_MS: '1500',
+    NODE_OPTIONS: `--require "${path.join(__dirname, 'fake-claude.js').replace(/\\/g, '/')}"`,
+  };
+  delete env.NODE_TEST_CONTEXT;
   spawn(process.execPath, ['server.js', '--no-open'], { cwd: path.join(__dirname, '..'), env, stdio: 'ignore', windowsHide: true });
   const state = async () => (await fetch(url + '/api/state')).json();
-  const post = async (p, body) => { const r = await fetch(url + p, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: url }, body: JSON.stringify(body || {}) }); return { code: r.status, ...(await r.json()) }; };
+  const post = async (p, body) => {
+    const r = await fetch(url + p, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: url },
+      body: JSON.stringify(body || {}),
+    });
+    return { code: r.status, ...(await r.json()) };
+  };
   await until(state, '程式啟動');
   const closing = []; // 先關瀏覽器，再關程式，最後才刪資料夾
-  t.after(async () => { for (const f of closing) await f(); await post('/api/quit', { force: true }).catch(() => {}); for (let i = 0; i < 40; i++) { await wait(250); try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch { /* 還有程式沒放開，再等一下 */ } } });
-  return { closing, dir, url, chat, state, post, proj: (p) => path.join(dir, p), one: async (sid) => (await state()).sessions.find((s) => s.sid === sid) };
+  t.after(async () => {
+    for (const f of closing) await f();
+    await post('/api/quit', { force: true }).catch(() => {});
+    for (let i = 0; i < 40; i++) {
+      await wait(250);
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+        return;
+      } catch {
+        /* 還有程式沒放開，再等一下 */
+      }
+    }
+  });
+  return {
+    closing,
+    dir,
+    url,
+    chat,
+    state,
+    post,
+    proj: (p) => path.join(dir, p),
+    one: async (sid) => (await state()).sessions.find((s) => s.sid === sid),
+  };
 }
 module.exports = { open, until, wait };

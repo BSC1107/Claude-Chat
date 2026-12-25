@@ -16,7 +16,8 @@ const BUILD = (() => {
   const hash = crypto.createHash('sha1');
   for (const dir of ['.', 'lib', 'runtime', 'public']) {
     const names = fs.readdirSync(path.join(__dirname, dir)).filter((x) => /^(package-lock\.json|.*\.(js|css|html|svg))$/.test(x));
-    for (const name of names.sort()) hash.update(`${dir}/${name}\n` + fs.readFileSync(path.join(__dirname, dir, name), 'utf8').replace(/\r/g, ''));
+    for (const name of names.sort())
+      hash.update(`${dir}/${name}\n` + fs.readFileSync(path.join(__dirname, dir, name), 'utf8').replace(/\r/g, ''));
   }
   return hash.digest('hex').slice(0, 12);
 })();

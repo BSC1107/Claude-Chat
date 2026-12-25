@@ -5,20 +5,90 @@ const path = require('path');
 const file = path.join(__dirname, '..', 'runtime', 'claude.js');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function start(o) {
-  let stuck = false; const q = []; let wake = () => {}, closed = false; const push = (...e) => { q.push(...e); wake(); };
-  const say = (t) => push({ type: 'OutputDelta', text: t, working: true }, { type: 'Text', text: t, working: true }, { type: 'MessageDone', context: 84000, working: true }), end = () => push({ type: 'RunCompleted', ok: true });
+  let stuck = false;
+  const q = [];
+  let wake = () => {},
+    closed = false;
+  const push = (...e) => {
+    q.push(...e);
+    wake();
+  };
+  const say = (t) =>
+      push(
+        { type: 'OutputDelta', text: t, working: true },
+        { type: 'Text', text: t, working: true },
+        { type: 'MessageDone', context: 84000, working: true },
+      ),
+    end = () => push({ type: 'RunCompleted', ok: true });
   const run = async (text) => {
     await wait(30);
-    if (text.includes('出錯')) { setTimeout(() => { throw new Error('測試用的錯誤一'); }); Promise.reject(new Error('測試用的錯誤二')); }
+    if (text.includes('出錯')) {
+      setTimeout(() => {
+        throw new Error('測試用的錯誤一');
+      });
+      Promise.reject(new Error('測試用的錯誤二'));
+    }
     stuck = text.includes('卡住');
-    if (text.includes('慢') || stuck) return push({ type: 'ToolStarted', id: 't1', name: 'Read', input: { file_path: 'D:/x/cart.js' }, working: true }, { type: 'MessageDone', context: 84000, working: true });
+    if (text.includes('慢') || stuck)
+      return push(
+        { type: 'ToolStarted', id: 't1', name: 'Read', input: { file_path: 'D:/x/cart.js' }, working: true },
+        { type: 'MessageDone', context: 84000, working: true },
+      );
     const command = text.includes('危險') ? 'git push origin main' : text.includes('批准') ? 'npm test' : '';
-    if (command) { push({ type: 'ToolStarted', id: 't2', name: 'Bash', input: { command }, working: true }); const r = await o.onApproval('Bash', { command }, { suggestions: [{ type: 'addRules' }] }); say(r.behavior === 'allow' ? '已批准' : '被拒絕：' + r.message); return end(); }
-    say('收到：' + text); end();
+    if (command) {
+      push({ type: 'ToolStarted', id: 't2', name: 'Bash', input: { command }, working: true });
+      const r = await o.onApproval('Bash', { command }, { suggestions: [{ type: 'addRules' }] });
+      say(r.behavior === 'allow' ? '已批准' : '被拒絕：' + r.message);
+      return end();
+    }
+    say('收到：' + text);
+    end();
   };
-  return { send: (t) => { run(t); }, async *events() { while (!closed) { while (q.length) yield q.shift(); if (!closed) await new Promise((r) => { wake = r; }); } },
-    cancel: async () => { if (stuck) return new Promise(() => {}); push({ type: 'RunFailed', ok: false, reason: 'stop' }); }, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, commands: async () => [], endInput() { closed = true; wake(); }, close() { closed = true; wake(); } };
+  return {
+    send: (t) => {
+      run(t);
+    },
+    async *events() {
+      while (!closed) {
+        while (q.length) yield q.shift();
+        if (!closed)
+          await new Promise((r) => {
+            wake = r;
+          });
+      }
+    },
+    cancel: async () => {
+      if (stuck) return new Promise(() => {});
+      push({ type: 'RunFailed', ok: false, reason: 'stop' });
+    },
+    setModel: async () => {},
+    setPermissionMode: async () => {},
+    setEffort: async () => {},
+    commands: async () => [],
+    endInput() {
+      closed = true;
+      wake();
+    },
+    close() {
+      closed = true;
+      wake();
+    },
+  };
 }
-const exports_ = { start, rateLimits: async () => ({ rate_limits: { five_hour: { utilization: 38, resets_at: new Date(Date.now() + 7.2e6).toISOString() }, seven_day: { utilization: 69, resets_at: new Date(Date.now() + 3e8).toISOString() } } }),
-  catalog: async () => ({ commands: [{ name: 'context', description: 'x' }], models: [{ id: 'opus', label: 'Opus', latest: true, efforts: ['low', 'high'] }, { id: 'haiku', label: 'Haiku', latest: true, efforts: [] }] }) };
+const exports_ = {
+  start,
+  rateLimits: async () => ({
+    rate_limits: {
+      five_hour: { utilization: 38, resets_at: new Date(Date.now() + 7.2e6).toISOString() },
+      seven_day: { utilization: 69, resets_at: new Date(Date.now() + 3e8).toISOString() },
+    },
+  }),
+  catalog: async () => ({
+    commands: [{ name: 'context', description: 'x' }],
+    models: [
+      { id: 'opus', label: 'Opus', latest: true, efforts: ['low', 'high'] },
+      { id: 'haiku', label: 'Haiku', latest: true, efforts: [] },
+    ],
+  }),
+};
 require.cache[file] = { id: file, filename: file, loaded: true, exports: exports_, children: [], paths: [] };
