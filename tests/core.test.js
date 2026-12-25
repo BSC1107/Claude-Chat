@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const core = require('../lib/core');
-const { errors } = require('../lib/health');
+const { errors, network } = require('../lib/health');
 const { safely } = require('../runtime/claude');
 
 const temp = (t) => {
@@ -86,4 +86,16 @@ test('錯誤紀錄：只算最近 7 天，一筆算一次', (t) => {
   fs.writeFileSync(f, '2026-01-01T00:00:00.000Z 舊的\n2026-06-10T00:00:00.000Z 新的\n    at 堆疊\n');
   assert.deepStrictEqual(errors(f, Date.parse('2026-06-12T00:00:00Z')), ['2026-06-10T00:00:00.000Z 新的']);
   assert.deepStrictEqual(errors(f + 'x'), []);
+});
+test('健康檢查的網路：斷一下會再試，一直不行才說連不到', async () => {
+  let n = 0;
+  const fail = async () => {
+    n++;
+    throw Object.assign(new Error('fetch failed'), { cause: { code: 'ENOTFOUND' } });
+  };
+  assert.strictEqual((await network(async () => (n++ ? {} : fail())))[0], 'ok');
+  n = 0;
+  const r = await network(fail);
+  assert.strictEqual(n, 3);
+  assert.match(r.join(), /bad.*ENOTFOUND/);
 });
