@@ -60,6 +60,7 @@ es.onmessage = (ev) => {
   const e = JSON.parse(ev.data);
   if (e.t === 'state') load();
   else if (e.t === 'say') tell(e.text);
+  else if (e.t === 'core') coreStep(e.text);
   else if (e.t === 'delta') {
     if (e.sid === sel && chat) {
       chat.partial += e.text;

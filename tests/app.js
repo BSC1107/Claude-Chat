@@ -58,9 +58,13 @@ async function open(t) {
     CHAT_PORT: String(port),
     CHAT_DATA: path.join(dir, 'data'),
     CHAT_STOP_MS: '1500',
+    TEMP: path.join(dir, 'tmp'), // 刪對話會清系統暫存區裡的東西，測試不能碰到真的
+    TMP: path.join(dir, 'tmp'),
+    TMPDIR: path.join(dir, 'tmp'),
     NODE_OPTIONS: `--require "${path.join(__dirname, 'fake-claude.js').replace(/\\/g, '/')}"`,
   };
   delete env.NODE_TEST_CONTEXT;
+  fs.mkdirSync(env.TEMP);
   spawn(process.execPath, ['server.js', '--no-open'], { cwd: path.join(__dirname, '..'), env, stdio: 'ignore', windowsHide: true });
   const state = async () => (await fetch(url + '/api/state')).json();
   const post = async (p, body) => {
@@ -89,6 +93,7 @@ async function open(t) {
   return {
     closing,
     dir,
+    cfg,
     url,
     chat,
     state,

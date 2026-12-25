@@ -308,10 +308,28 @@ function drawBulk(rows) {
     h('button', { class: 'danger', disabled: !picked.size, onclick: removePicked }, '刪除'),
   );
 }
+// 永久刪除，還是先放資源回收筒。取消是空的
+const askDelete = (what) =>
+  choose(`要刪除${what}嗎？對話紀錄、附上的檔案、改檔備份和終端機的輸入紀錄會一起清掉，專案裡的檔案不受影響。永久刪除後救不回來。`, [
+    ['取消', ''],
+    ['移到資源回收筒', 'bin'],
+    ['永久刪除', 'gone', 'danger'],
+  ]);
+// 刪一段：畫面記著的草稿和標記也清掉。回傳還有幾個沒刪掉
+async function removeOne(sid, how) {
+  const { left } = await post('/api/delete', { sid, bin: how === 'bin' });
+  drafts.delete(sid);
+  unread.delete(sid);
+  if (sel === sid) select('');
+  drafts.delete(sid);
+  keepDrafts();
+  return left;
+}
 async function removePicked() {
   const ids = [...picked],
     bad = [];
-  if (!(await confirmBox(`要刪除選取的 ${ids.length} 段對話嗎？會移到資源回收筒，終端機也會看不到。`, `刪除 ${ids.length} 段`))) return;
+  const how = await askDelete(`選取的 ${ids.length} 段對話`);
+  if (!how) return;
   picking = false;
   picked.clear();
   drawSide();
@@ -319,15 +337,14 @@ async function removePicked() {
     toast(`刪除中… ${i + 1} / ${ids.length}`);
     const s = state.sessions.find((x) => x.sid === sid);
     try {
-      await post('/api/delete', { sid });
-      if (sel === sid) select('');
+      if (await removeOne(sid, how)) bad.push(`「${clip(s ? s.title : sid, 24)}」還有檔案被別的程式用著，晚點到「設定 → 健康檢查」清掉`);
     } catch (e) {
       bad.push(`「${clip(s ? s.title : sid, 24)}」${e.message}`);
     }
   }
   await load();
-  if (bad.length) tell(`刪了 ${ids.length - bad.length} 段，${bad.length} 段沒刪：${bad.slice(0, 5).join('；')}`);
-  else toast(`已把 ${ids.length} 段移到資源回收筒`);
+  if (bad.length) tell(`刪了 ${ids.length - bad.length} 段，${bad.length} 段沒有刪乾淨：${bad.slice(0, 5).join('；')}`);
+  else toast(how === 'bin' ? `已把 ${ids.length} 段移到資源回收筒` : `已永久刪除 ${ids.length} 段`);
 }
 // 專案資料夾搬家了：選新位置，同一個舊位置的對話一起改
 async function relink(s) {
@@ -386,11 +403,17 @@ function more(s, x, y) {
     it(
       '刪除…',
       async () => {
-        if (await confirmBox(`要刪除「${clip(s.title, 40)}」嗎？會移到資源回收筒，終端機也會看不到這段對話。`, '刪除'))
+        const how = await askDelete(`「${clip(s.title, 40)}」`);
+        if (how)
           act(async () => {
-            await post('/api/delete', { sid: s.sid });
-            if (sel === s.sid) select('');
-            toast('已移到資源回收筒');
+            const left = await removeOne(s.sid, how);
+            toast(
+              left
+                ? '刪了，但還有檔案被別的程式用著，晚點到「設定 → 健康檢查」清掉'
+                : how === 'bin'
+                  ? '已移到資源回收筒'
+                  : '已永久刪除，沒有留下東西',
+            );
             load();
           });
       },

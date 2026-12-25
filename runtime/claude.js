@@ -1,7 +1,12 @@
 'use strict';
 // Claude Code 的 Provider Adapter：整個專案只有這個檔案直接使用 Claude Agent SDK。
 // server.js 透過 start() 拿到一個 run，送訊息、讀正規化事件、取消、換模型、換授權都經過它。
-// SDK 介面依 @anthropic-ai/claude-agent-sdk 0.3.341 的 sdk.d.ts（2026-12-15 查證）；0.3.355 於 2026-12-22 在第二實例實測可用。
+// SDK 用哪一個版本由 lib/core.js 決定（內附的，或使用者自己更新的）
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { pathToFileURL } = require('url');
+const core = require('../lib/core');
 
 const ID = 'claude-code';
 
@@ -26,8 +31,22 @@ const PERMISSION_MODES = ['default', 'acceptEdits', 'plan', 'auto']; // 刻意�
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']; // 思考程度；模型不支援的，Claude Code 會自己降下來
 
-let sdkPromise = null;
-const loadSdk = () => sdkPromise || (sdkPromise = import('@anthropic-ai/claude-agent-sdk'));
+// 換了核心之後，新開始的對話就用新的；已經在執行的不受影響
+const loaded = new Map(); // 資料夾 → 載入中的 SDK
+function loadSdk() {
+  const { folder } = core.current();
+  if (!loaded.has(folder)) {
+    const entry = pathToFileURL(path.join(core.sdkIn(folder), 'sdk.mjs')).href;
+    loaded.set(
+      folder,
+      import(entry).catch((err) => {
+        loaded.delete(folder); // 下次再試，不要一直記著失敗
+        throw err;
+      }),
+    );
+  }
+  return loaded.get(folder);
+}
 
 // 可以一邊執行一邊塞新訊息進去的輸入佇列（SDK 的 streaming input）
 function makeInbox() {
@@ -56,6 +75,18 @@ function makeInbox() {
   };
 }
 
+// 看不懂的新格式：當作有動靜，記一筆，不能讓對話中斷
+const odd = new Set();
+function safely(m) {
+  try {
+    return normalize(m);
+  } catch (err) {
+    const kind = `${m && m.type}/${(m && m.subtype) || ''}`;
+    if (!odd.has(kind)) console.error('看不懂 Claude 的訊息，略過：', kind, err.message);
+    odd.add(kind);
+    return [{ type: 'Activity' }];
+  }
+}
 // SDK 訊息 → 正規化事件（純函式，tests/ 直接測它）
 // 事件：Activity（有動靜）、Thinking、OutputDelta、ModelReported、Text、ToolStarted、ToolFinished、MessageDone、RunCompleted、RunFailed
 // working: true 代表「這個訊息表示他正在工作」
@@ -197,6 +228,7 @@ async function start(o) {
   };
   if (o.resume) options.resume = o.sessionId;
   else options.sessionId = o.sessionId;
+  if (o.temporary) options.persistSession = false; // 只是檢查用的對話，不留紀錄
   if (o.model) options.model = o.model;
   if (EFFORTS.includes(o.effort)) options.effort = o.effort; // 沒給就用模型的預設
   if (o.extraDirs && o.extraDirs.length) options.additionalDirectories = [...o.extraDirs];
@@ -224,7 +256,7 @@ async function start(o) {
       });
     },
     async *events() {
-      for await (const m of q) for (const e of normalize(m)) yield e;
+      for await (const m of q) for (const e of safely(m)) yield e;
     },
     cancel: () => q.interrupt(),
     stopTask: (id) => q.stopTask(id), // 停掉一項背景工作
@@ -330,16 +362,9 @@ async function catalog(cwd) {
 // 健康檢查：SDK 裝了沒、版本、載不載得起來、這台電腦有沒有登入（看登入檔或環境變數，不送任何請求、不花用量）
 async function health() {
   const out = { id: ID, name: 'Claude Code', ok: false, version: '', login: false, detail: '' };
-  try {
-    out.version =
-      JSON.parse(
-        require('fs').readFileSync(
-          require('path').join(__dirname, '..', 'node_modules', '@anthropic-ai', 'claude-agent-sdk', 'package.json'),
-          'utf8',
-        ),
-      ).version || '';
-  } catch {
-    out.detail = '找不到 @anthropic-ai/claude-agent-sdk（請在專案資料夾執行 npm install）';
+  out.version = core.current().version;
+  if (!out.version) {
+    out.detail = '找不到 Claude 核心（請在專案資料夾執行 npm install）';
     return out;
   }
   try {
@@ -348,12 +373,9 @@ async function health() {
     out.detail = 'SDK 載入失敗：' + err.message;
     return out;
   }
-  const home = require('os').homedir();
+  const home = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
   out.login =
-    !!(process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_CODE_OAUTH_TOKEN) ||
-    require('fs').existsSync(
-      require('path').join(process.env.CLAUDE_CONFIG_DIR || require('path').join(home, '.claude'), '.credentials.json'),
-    );
+    !!(process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_CODE_OAUTH_TOKEN) || fs.existsSync(path.join(home, '.credentials.json'));
   out.ok = true;
   out.detail = out.login
     ? '可以使用'
@@ -369,6 +391,7 @@ module.exports = {
   permissionModes: PERMISSION_MODES,
   start,
   normalize,
+  safely,
   rateLimits,
   catalog,
   makeInbox,

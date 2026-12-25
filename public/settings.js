@@ -121,6 +121,18 @@ $('set').onclick = (e) =>
           type: 'button',
           onclick: () => {
             close();
+            healthBox();
+          },
+        },
+        icon('check'),
+        '健康檢查',
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          onclick: () => {
+            close();
             restart();
           },
         },

@@ -218,3 +218,34 @@ test('畫面：寫到一半的字不會不見；背景工作看得到、停得�
   await p.see(`!$('prog').textContent`);
   assert.deepStrictEqual(p.errors, []);
 });
+test('畫面：健康檢查、刪除對話', { skip }, async (t) => {
+  const { a, ids, p, shot } = await setup(t);
+  await p.click('#set');
+  await p.click('.pop button', '健康檢查');
+  await p.see(`document.querySelectorAll('.hi').length >= 8`, '檢查完');
+  assert.ok(await p.js(`document.querySelector('dialog.health').textContent.includes('30 天')`));
+  await shot('health');
+  await p.click('.hi button', '不要自動刪');
+  await p.see(`document.querySelectorAll('dialog').length === 2`);
+  await p.click('dialog:last-of-type button.primary', '不要自動刪');
+  await p.see(
+    `document.querySelector('dialog.health').textContent.includes('一直留著') && document.querySelector('.hn').textContent === '好了'`,
+  );
+  await p.click('dialog.health .row button', '關閉');
+
+  await p.click('.it', '首頁輪播圖');
+  await p.see(`$('msgs').textContent.includes('改成自動播放')`);
+  await send(p, '你好');
+  await p.see(`$('msgs').textContent.includes('收到：你好') && !busy(cur())`);
+  await p.js(`$('ta').value = '寫到一半'; keepDrafts()`);
+  await p.js(`more(cur(), 60, 200)`);
+  await p.click('.pop button', '刪除');
+  await p.see(`!!document.querySelector('dialog.ask3')`);
+  await shot('delete');
+  assert.strictEqual(await p.js('document.activeElement.textContent'), '取消', '直接按 Enter 不會刪掉');
+  await p.click('dialog.ask3 button', '永久刪除');
+  await p.see(`sel === '' && !document.querySelector('dialog')`);
+  await until(async () => !(await a.one(ids.b)), '刪掉了');
+  assert.ok(!(await p.js(`JSON.stringify(localStorage)`)).includes('寫到一半'), '草稿也清掉');
+  assert.deepStrictEqual(p.errors, []);
+});

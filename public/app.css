@@ -1786,3 +1786,51 @@ dialog.pulls {
   gap: 8px;
   margin: 8px 0 4px;
 }
+/* 健康檢查 */
+dialog.health {
+  width: min(560px, 92vw);
+  max-width: none;
+}
+.hl {
+  max-height: 60vh;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+.hi {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.hi > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hi b {
+  display: inline-block;
+  min-width: 8.5em;
+}
+.hi small {
+  display: block;
+  color: var(--dim);
+  font-size: var(--t1);
+}
+.hi button {
+  flex: none;
+  font-size: var(--t2);
+}
+.hs {
+  color: var(--ok);
+}
+.hi.warn .hs {
+  color: var(--warn);
+}
+.hi.bad .hs {
+  color: var(--bad);
+}
+.hn {
+  min-height: 1.5em;
+  color: var(--dim);
+}

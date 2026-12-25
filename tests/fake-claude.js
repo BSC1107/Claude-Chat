@@ -1,6 +1,6 @@
 'use strict';
 // 測試用的假 Claude：用 NODE_OPTIONS=--require 先載入，蓋掉 runtime/claude.js。不連網、不花額度。
-// 訊息裡有「慢」：一直執行到收到「好了」；「卡住」：叫停也沒反應；「出錯」：丟出沒人接的錯誤；「背景」：先回覆、背景繼續做，收到「做好了」才結束；「批准」：要跑一般指令；「危險」：要跑高風險指令；其他：直接回覆
+// 訊息裡有「慢」：一直執行到收到「好了」；「卡住」：叫停也沒反應；「出錯」：丟出沒人接的錯誤；「當掉」：做到一半程序不見；「怪事」：夾一則看不懂的內容；「過期」：登入過期；「背景」：先回覆、背景繼續做，收到「做好了」才結束；「批准」：要跑一般指令；「危險」：要跑高風險指令；其他：直接回覆
 const path = require('path');
 const file = path.join(__dirname, '..', 'runtime', 'claude.js');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,6 +28,13 @@ async function start(o) {
       });
       Promise.reject(new Error('測試用的錯誤二'));
     }
+    if (text.includes('當掉')) {
+      push({ type: 'ToolStarted', id: 't0', name: 'Read', input: { file_path: 'D:/x/a.js' }, working: true });
+      closed = true;
+      return wake();
+    }
+    if (text.includes('怪事')) push({ type: 'ToolStarted', id: 't0', name: 'TodoWrite', input: { todos: [null] }, working: true });
+    if (text.includes('過期')) return push({ type: 'RunFailed', ok: false, reason: 'API Error: 401 Please run /login' });
     stuck = text.includes('卡住');
     if (text.includes('慢') || stuck)
       return push(
@@ -84,6 +91,7 @@ async function start(o) {
 }
 const exports_ = {
   start,
+  health: async () => ({ ok: true, version: '0.0.1', login: true, detail: '可以使用' }),
   rateLimits: async () => ({
     rate_limits: {
       five_hour: { utilization: 38, resets_at: new Date(Date.now() + 7.2e6).toISOString() },

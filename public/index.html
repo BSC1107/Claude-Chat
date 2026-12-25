@@ -9,7 +9,7 @@
 </head>
 <body>
 <aside id="side">
-  <div class="top"><b>Claude Chat</b><button id="pull" class="ghost" title="檢查所有專案在 GitHub 上有沒有新版，再選要更新哪些"><span data-icon="pull"></span>抓最新</button><button id="set" class="ghost mdl" title="設定：字體、深淺色、重新啟動、快捷鍵" aria-label="設定" aria-haspopup="true"><span data-icon="gear"></span></button></div>
+  <div class="top"><b>Claude Chat</b><button id="pull" class="ghost" title="檢查所有專案在 GitHub 上有沒有新版，再選要更新哪些"><span data-icon="pull"></span>抓最新</button><button id="set" class="ghost mdl" title="設定：字體、深淺色、快捷鍵、健康檢查、重新啟動" aria-label="設定" aria-haspopup="true"><span data-icon="gear"></span></button></div>
   <button id="new" class="primary" title="Alt+N"><span data-icon="plus"></span>新對話</button>
   <div class="filter"><div class="find"><span data-icon="find"></span><input id="q" type="search" placeholder="找標題或對話內容…" title="Ctrl+K" aria-label="找標題或對話內容"></div><div class="fr"><select id="folder" aria-label="只看某個專案"></select><button id="multi" class="ghost" title="一次選多段對話來刪除">多選</button></div></div>
   <div id="bulk" hidden></div>
@@ -38,6 +38,7 @@
 <script src="side.js"></script>
 <script src="chat.js"></script>
 <script src="pull.js"></script>
+<script src="health.js"></script>
 <script src="settings.js"></script>
 <script src="app.js"></script>
 </body>
