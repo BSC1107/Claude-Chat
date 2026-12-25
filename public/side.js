@@ -397,6 +397,8 @@ function more(s, x, y) {
       const t = await confirmBox('對話名稱（清空就用回原本的）', '改名', s.title);
       if (t !== false) lab({ title: t });
     }),
+    it('改過的檔案…', () => changesBox(s)),
+    s.undone ? it('取消剛才的檔案復原', () => undoBack(s)) : null,
     it('匯出成檔案（Markdown）', () => h('a', { href: '/api/export?sid=' + encodeURIComponent(s.sid), download: '' }).click()),
     s.gone ? it('重新指定專案資料夾…', () => relink(s)) : it('開啟專案資料夾', () => act(() => post('/api/open', { sid: s.sid }))),
     it('複製「回終端機接續」的指令', () => copy(`cd "${s.cwd}"; claude --resume ${s.sid}`)),

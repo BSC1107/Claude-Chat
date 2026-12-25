@@ -228,7 +228,9 @@ async function start(o) {
   };
   if (o.resume) options.resume = o.sessionId;
   else options.sessionId = o.sessionId;
-  if (o.temporary) options.persistSession = false; // 只是檢查用的對話，不留紀錄
+  if (o.temporary)
+    options.persistSession = false; // 只是檢查用的對話，不留紀錄
+  else options.enableFileCheckpointing = true; // 改檔前先備份，才能復原
   if (o.model) options.model = o.model;
   if (EFFORTS.includes(o.effort)) options.effort = o.effort; // 沒給就用模型的預設
   if (o.extraDirs && o.extraDirs.length) options.additionalDirectories = [...o.extraDirs];
@@ -242,13 +244,15 @@ async function start(o) {
   const q = sdk.query({ prompt: inbox, options });
   return {
     provider: ID,
-    send(text, images) {
+    // id：這句話的編號，之後要復原到這句之前時用
+    send(text, images, id) {
       const imgs = Array.isArray(images) ? images : [];
       const content = imgs.length
         ? [{ type: 'text', text }, ...imgs.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.type, data: im.data } }))]
         : text;
       inbox.push({
         type: 'user',
+        ...(id ? { uuid: id } : {}),
         message: { role: 'user', content },
         parent_tool_use_id: null,
         session_id: o.sessionId,
@@ -260,6 +264,11 @@ async function start(o) {
     },
     cancel: () => q.interrupt(),
     stopTask: (id) => q.stopTask(id), // 停掉一項背景工作
+    // 把檔案還原到某句話之前。dry：只看會動到哪些檔案。回傳 { ok, files, error, skipped }
+    async rewind(id, dry) {
+      const r = await q.rewindFiles(id, { dryRun: !!dry });
+      return { ok: !!r.canRewind, files: r.filesChanged || [], error: r.error || '', skipped: r.skippedLinks || 0 };
+    },
     setModel: (m) => q.setModel(m || undefined),
     setPermissionMode: (m) => q.setPermissionMode(m),
     setEffort: (e) => q.applyFlagSettings({ effortLevel: e || null }), // 下一則訊息起生效；空的是回到模型預設

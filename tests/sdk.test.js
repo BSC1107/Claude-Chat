@@ -45,6 +45,9 @@ test('SDK 版本和 package.json 一致，用到的功能都還在', { skip }, a
     'modelUsage',
     'background_tasks_changed',
     'stopTask',
+    'rewindFiles',
+    'enableFileCheckpointing',
+    'persistSession',
   ])
     assert.match(text, new RegExp(`\\b${name}\\b`), name);
 });

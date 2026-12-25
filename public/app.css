@@ -482,6 +482,12 @@ select {
   padding: 0 8px;
   opacity: 0;
 }
+.msg.u > .cp {
+  position: static;
+  flex: none;
+  background: none;
+}
+.msg.u:hover > .cp,
 .msg.a:hover > .cp,
 .cp:focus-visible {
   opacity: 1;
@@ -1833,4 +1839,22 @@ dialog.health {
 .hn {
   min-height: 1.5em;
   color: var(--dim);
+}
+.chg summary {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.chg summary span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chg summary small {
+  flex: none;
+  color: var(--dim);
+  font-size: var(--t1);
 }

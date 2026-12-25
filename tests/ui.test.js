@@ -261,3 +261,33 @@ test('畫面：健康檢查、刪除對話', { skip }, async (t) => {
   assert.ok(!(await p.js(`JSON.stringify(localStorage)`)).includes('寫到一半'), '草稿也清掉');
   assert.deepStrictEqual(p.errors, []);
 });
+test('畫面：復原檔案、改過的檔案', { skip }, async (t) => {
+  const { a, p, shot } = await setup(t),
+    f = path.join(a.proj('Shop'), 'cart.js');
+  await p.click('.it', '首頁輪播圖');
+  await p.see(`$('msgs').textContent.includes('改成自動播放')`);
+  assert.ok(!(await p.js(`$('msgs').textContent.includes('復原到這之前')`)), '沒有備份的不給按');
+  await send(p, '改檔一');
+  await p.see(`$('msgs').textContent.includes('收到：改檔一') && !busy(cur())`);
+  await send(p, '改檔二');
+  await p.see(`$('msgs').textContent.includes('收到：改檔二') && !busy(cur())`);
+  assert.strictEqual(await p.js(`[...document.querySelectorAll('.msg.u .cp')].length`), 2);
+  await p.js(`[...document.querySelectorAll('.msg.u .cp')][1].click()`);
+  await p.see(`!!document.querySelector('dialog') && document.querySelector('dialog').textContent.includes('cart.js')`);
+  await shot('undo');
+  await p.click('dialog button.primary', '復原檔案');
+  await p.see(`!!document.querySelector('dialog.ask3')`);
+  assert.strictEqual(fs.readFileSync(f, 'utf8'), '改檔一');
+  await p.click('dialog.ask3 button.primary', '好');
+  await p.see(`$('msgs').textContent.includes('已把 1 個檔案還原')`);
+  await p.js(`more(cur(), 60, 200)`);
+  await p.click('.pop button', '取消剛才的檔案復原');
+  await until(() => fs.readFileSync(f, 'utf8') === '改檔二', '取消復原');
+  await p.js(`more(cur(), 60, 200)`);
+  await p.click('.pop button', '改過的檔案');
+  await p.see(`document.querySelectorAll('.chg').length === 1`);
+  await p.js(`document.querySelector('.chg summary').click()`);
+  await p.see(`document.querySelector('.chg .diff').textContent.includes('改檔二')`);
+  await shot('changes');
+  assert.deepStrictEqual(p.errors, []);
+});

@@ -62,7 +62,88 @@ function stepsNode(list, key) {
   });
   return el;
 }
-function msgNode(m) {
+// 看過會動到哪些檔案、確定了才還原；做完還可以取消
+async function undoTo(m) {
+  const s = cur();
+  if (!s) return;
+  if (active(s)) return toast('這段對話還在執行，等它做完再復原');
+  toast('看一下會動到哪些檔案…');
+  const ask = (action) => post('/api/undo', { sid: s.sid, id: m.id, action });
+  try {
+    const { files } = await ask('look');
+    if (!files.length) return tell('檔案跟那時候一樣，不用復原。用指令改的或刪的檔案，沒辦法從這裡復原。');
+    const shown = files.slice(0, 12).map((f) => '・' + f.name);
+    if (files.length > shown.length) shown.push(`…共 ${files.length} 個`);
+    const ok = await confirmBox(
+      `要把這些檔案還原到「${clip(m.t.replace(/\s+/g, ' '), 40)}」之前的內容嗎？\n\n${shown.join('\n')}\n\n你自己後來改的也會一起還原。對話內容不變；用指令改的或刪的檔案不會復原。`,
+      '復原檔案',
+    );
+    if (!ok) return;
+    const r = await ask('do');
+    await load();
+    const v = await choose(
+      `已還原 ${files.length} 個檔案。${r.skipped ? `有 ${r.skipped} 個是連結或特殊檔案，沒有動。` : ''}在你送出下一句話之前，都可以取消。`,
+      [
+        ['取消復原', 'back'],
+        ['好', '', 'primary'],
+      ],
+    );
+    if (v) await undoBack(s);
+  } catch (e) {
+    tell(e.message);
+  }
+}
+const undoBack = (s) =>
+  act(async () => {
+    const { n } = await post('/api/undo', { sid: s.sid, action: 'back' });
+    toast(`取消了，${n} 個檔案換回復原前的內容`);
+    load();
+  });
+// 這段對話改過哪些檔案
+async function changesBox(s) {
+  const list = h('div', { class: 'hl' }, h('p', { class: 'hn' }, '讀取中…')),
+    d = h(
+      'dialog',
+      { class: 'health' },
+      h('b', {}, '改過的檔案'),
+      list,
+      h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => d.close() }, '關閉')),
+    );
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d);
+  d.showModal();
+  try {
+    const r = await fetch('/api/changes?sid=' + encodeURIComponent(s.sid));
+    const all = await r.json();
+    if (!r.ok) throw new Error(all.error);
+    list.replaceChildren(
+      h(
+        'p',
+        { class: 'hn' },
+        all.length
+          ? `共 ${all.length} 個，最近改的在上面。只列 Claude 直接改的，用指令改的不在裡面。`
+          : '還沒有改過檔案。用指令改的不會列在這裡。',
+      ),
+      ...all.map((x) => {
+        const el = h(
+          'details',
+          { class: 'chg' },
+          h(
+            'summary',
+            { title: x.file },
+            h('span', {}, x.name),
+            h('small', {}, `${x.gone ? '現在已經沒有這個檔案・' : ''}改 ${x.n} 次・${clock(x.at)}`),
+          ),
+        );
+        el.addEventListener('toggle', () => el.open && !el._d && el.append((el._d = diffBox(x))), { once: true }); // 點開才畫，檔案多時才不會卡
+        return el;
+      }),
+    );
+  } catch (e) {
+    list.replaceChildren(h('p', { class: 'hn' }, '讀不到：' + e.message));
+  }
+}
+function msgNode(m, undo) {
   if (m.r === 's' || m.r === 'n') return h('div', { class: 'msg ' + m.r }, m.t);
   if (m.r === 'a') {
     const d = md(m.t, 'msg a md'),
@@ -73,11 +154,15 @@ function msgNode(m) {
   }
   const n = m.t.split('\n').length;
   const when = h('time', { datetime: m.ts || null }, clock(m.ts)); // 你交代的事：一段工作的標題，底下接著步驟和回覆
-  if (!isLong(m.t)) return h('div', { class: 'msg u' + (n === 1 && m.t.length <= 80 ? ' hd' : '') }, h('div', {}, m.t), when);
+  const back = undo
+    ? h('button', { class: 'cp', title: '把 Claude 改過的檔案，還原到這句話之前的內容', onclick: () => undoTo(m) }, '復原到這之前')
+    : null;
+  if (!isLong(m.t)) return h('div', { class: 'msg u' + (n === 1 && m.t.length <= 80 ? ' hd' : '') }, h('div', {}, m.t), back, when);
   return h(
     'div',
     { class: 'msg u' },
     h('details', {}, h('summary', {}, clip(m.t.replace(/\s+/g, ' '), 120), h('span', {}, `（共 ${n} 行，點一下展開）`)), m.t),
+    back,
     when,
   );
 }
@@ -95,6 +180,15 @@ function blocks() {
         out.push({ id, steps: [m], key: `${id}|1|${m.err ? 1 : 0}` });
       }
     } else out.push({ m, key: m.r + m.ts + m.t.length });
+  }
+  // 後面有改到檔案、而且有備份的那幾句，才給「復原到這之前」
+  let edited = false;
+  for (const b of [...out].reverse()) {
+    if (b.steps) edited = edited || b.steps.some((x) => x.diff && !x.err);
+    else if (edited && b.m.r === 'u' && b.m.back) {
+      b.undo = true;
+      b.key += 'b';
+    }
   }
   return out;
 }
@@ -198,7 +292,7 @@ function drawMsgs() {
         )
       : b.steps
         ? stepsNode(b.steps, b.id)
-        : msgNode(b.m);
+        : msgNode(b.m, b.undo);
     el._k = b.key;
     if (b.m) el._m = b.m;
     box.append(el);
