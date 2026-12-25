@@ -36,7 +36,9 @@ function drawLatest() {
   if (atEnd) below = false; const el = $('latest'), ask = $('pend').childElementCount > 0; el.hidden = atEnd || !sel || !chat; const text = ask ? '有事等你處理' : below ? '有新內容' : '回到最新';
   if (el._t !== text) { el._t = text; el.firstChild.replaceChildren(icon('down'), text); } el.classList.toggle('new', below && !ask); el.classList.toggle('ask', ask);
 }
-log.addEventListener('scroll', () => { atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40; drawLatest(); drawAsk(); }, { passive: true });
+// 只有真的往上捲才停下來不跟；圖片載入、內容變長時位置沒往上，要繼續跟到底，批准的按鈕才不會被擠到畫面外
+let lastTop = 0;
+log.addEventListener('scroll', () => { const top = log.scrollTop; if (log.scrollHeight - top - log.clientHeight < 40) atEnd = true; else if (top < lastTop - 1) atEnd = false; lastTop = top; toEnd(); drawLatest(); drawAsk(); }, { passive: true });
 // 捲到長回覆中間時，上方留著「這是在回哪一句」，點一下回到那句
 let askT = 0; function drawAsk() {
   if (askT) return; askT = requestAnimationFrame(() => {
@@ -47,8 +49,8 @@ let askT = 0; function drawAsk() {
 }
 $('ask').onclick = () => { const m = $('ask')._m; if (m) m.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
 $('latest').firstChild.onclick = () => { atEnd = true; toEnd(); drawLatest(); };
-const toEnd = () => { if (atEnd) log.scrollTop = log.scrollHeight; };
-new ResizeObserver(toEnd).observe($('msgs')); new ResizeObserver(toEnd).observe(log);
+const toEnd = () => { if (atEnd) { log.scrollTop = log.scrollHeight; lastTop = log.scrollTop; } };
+for (const el of [log, $('msgs'), $('partial'), $('prog'), $('pend')]) new ResizeObserver(toEnd).observe(el);
 function drawMsgs() {
   const box = $('msgs');
   if (!sel) { drawAsk(); if (!box.querySelector('.start')) box.replaceChildren(startNode()); $('partial').replaceChildren(); return; }

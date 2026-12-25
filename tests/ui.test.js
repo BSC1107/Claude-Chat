@@ -32,6 +32,9 @@ test('畫面：清單、搜尋、新對話、多選、設定、窄視窗', { ski
   const { p, a, shot } = await setup(t);
   const groups = await p.js(`[...document.querySelectorAll('#list > .sec')].map((x) => x.textContent)`); assert.match(groups.join(), /^(今天|昨天),7 天內,更早$/); // 半夜跑測試時，5 分鐘前會是昨天
   await p.key('k', { ctrl: true }); await p.type('自動播放'); await p.click('.it', '首頁輪播圖'); await p.see(`$('msgs').textContent.includes('改了兩個地方')`); await p.js(`$('q').value = ''; deepFind()`);
+  await p.key('k', { ctrl: true }); await p.type('文章'); await wait(100); await p.key('Enter'); await p.see(`cur() && cur().title === '文章分頁'`); await p.js(`$('q').value = ''; deepFind()`); // 只用鍵盤也能找到和打開
+  await p.key('k', { ctrl: true }); await p.key('ArrowDown'); await p.key('ArrowDown'); const on = await p.js('document.activeElement.dataset.sid'); assert.ok(on); await p.js(`$('list')._s = ''; drawSide()`); assert.strictEqual(await p.js('document.activeElement.dataset.sid'), on, '清單重畫後焦點還在');
+  assert.strictEqual(await p.js(`md('| 指令 | 說明 |\\n|---|---|\\n| \`a | b\` | x \\\\| y |').querySelectorAll('td').length`), 2, '表格格子裡可以有直線');
   await p.key('n', { alt: true }); await p.see(`!!document.querySelector('.start')`); await shot('new'); await p.click('.projs button', 'Blog'); await send(p, '新的事'); await p.see(`$('msgs').textContent.includes('收到：新的事')`); assert.strictEqual((await a.state()).sessions.find((s) => s.title === '新的事').cwd, a.proj('Blog'));
   await p.click('#multi'); await p.see(`!$('bulk').hidden`); await p.click('#multi'); await p.see(`$('bulk').hidden`);
   await p.click('#set'); await shot('settings'); await p.click('.pop button', 'A＋'); assert.strictEqual(await p.js('localStorage.zoom'), '110'); await p.click('.pop button', '淺色'); assert.ok(await p.js(`document.documentElement.classList.contains('light')`)); await shot('light'); await p.key('Escape');
@@ -45,5 +48,16 @@ test('畫面：做完再重新啟動，換好後畫面自己更新，剛完成�
   await p.click('#set'); await p.click('.pop button', '重新啟動'); await shot('restart'); await p.click('dialog button', '做完再重新啟動'); await p.see(`$('later').textContent.includes('還有 1 段對話')`); await shot('later');
   await p.js(`$('ta').focus()`); await p.type('打到一半'); await a.post('/api/send', { sid: ids.a, text: '好了' });
   await until(async () => (await a.state()).pid !== pid, '重新啟動'); await p.see(`!!state && state.pid !== ${pid} && firstPid === state.pid`, '畫面換新');
-  assert.ok(await p.js(`$('later').hidden && $('ta').value === '打到一半' && unread.has('${ids.a}')`)); assert.ok(await p.js(`!!document.querySelector('.itw.done')`)); assert.deepStrictEqual(p.errors, []);
+  assert.ok(await p.js(`$('later').hidden && $('ta').value === '打到一半' && unread.has('${ids.a}')`)); assert.ok(await p.js(`!!document.querySelector('.itw.done')`)); await p.js(`(unread.add('gone'), load())`); assert.ok(!(await p.js(`unread.has('gone')`)), '已經刪掉的對話不留標記'); assert.deepStrictEqual(p.errors, []);
+});
+test('畫面：點進等批准的對話，批准按鈕直接看得到；往上捲時不會被拉回去', { skip }, async (t) => {
+  const a = await open(t), long = Array.from({ length: 80 }, (_, i) => `第 ${i} 行`).join('\n\n'), sid = a.chat('Shop', '等批准', ['看圖', `${long}\n\ns0.png s1.png s2.png\n\n結尾`], 5); a.chat('Shop', '別段', ['問', '答'], 9);
+  const p = await page(t, a); for (const i of [0, 1, 2]) await p.shot(path.join(a.proj('Shop'), `s${i}.png`)); // 圖片比較晚載入，會把內容撐高
+  await p.click('.it', '別段'); await a.post('/api/send', { sid, text: '批准' }); await until(async () => (await a.state()).decisions[0], '等批准');
+  for (let i = 0; i < 3; i++) {
+    await p.click('.it', '等批准'); await p.see(`[...document.querySelectorAll('.shots img')].filter((x) => x.complete && x.naturalWidth).length === 3`, '圖片載入'); await wait(300);
+    assert.ok(await p.js(`document.querySelector('.card .primary').getBoundingClientRect().bottom <= $('foot').getBoundingClientRect().top`), '批准按鈕要在畫面裡'); if (i < 2) await p.click('.it', '別段');
+  }
+  await p.js(`($('msgs').style.paddingBottom = '300px', $('log').dispatchEvent(new Event('scroll')))`); await wait(200); assert.ok(await p.js(`atEnd && $('log').scrollHeight - $('log').scrollTop - $('log').clientHeight < 2`), '內容變高時要繼續跟到底'); // 圖片剛好在捲動時載入
+  await p.js(`$('log').scrollTop -= 600`); await wait(200); const at = await p.js(`$('log').scrollTop`); await p.js('load()'); await wait(300); assert.strictEqual(await p.js(`$('log').scrollTop`), at); assert.deepStrictEqual(p.errors, []);
 });
