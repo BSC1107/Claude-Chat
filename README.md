@@ -85,8 +85,10 @@ Claude Code 的對話視窗。不用再盯著終端機，在瀏覽器裡接續�
 ## 開發
 
 - `node server.js --no-open`：啟動但不開視窗。`CHAT_PORT`、`CHAT_DATA` 可以換連接埠和資料夾。
-- `npm test`：單元測試，不花額度。
-- 只有 `runtime/claude.js` 使用 Claude Agent SDK。剩餘額度用的是 SDK 的實驗性介面，升級 SDK 後要重新測試。
+- `npm test`：全部自動測試，包含開看不見的瀏覽器實際點過一遍（要有 Edge 或 Chrome、Node 22 以上，沒有就跳過）。用假的 Claude，不花額度。`npm run format` 排版。
+- 只有 `runtime/claude.js` 使用 Claude Agent SDK。剩餘額度用的是 SDK 的實驗性介面，升級 SDK 後要跑 `npm run check-claude`，用真的 Claude 檢查（不送訊息、不花額度）。
+- 出問題時看 `.data/error.log`。
+- 程式怎麼分：`server.js` 啟動和分派；`lib/routes.js` 畫面會呼叫的功能；`lib/agents.js` 執行對話；`lib/policy.js` 高風險判斷；`lib/life.js` 開關視窗、重新啟動、更新；`lib/config.js` 設定檔；`public/` 畫面，載入順序在 `index.html`。
 
 ## 授權
 
