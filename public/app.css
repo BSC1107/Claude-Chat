@@ -1103,12 +1103,14 @@ th {
 }
 #pend {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* 內容再長也不撐寬，在框裡換行 */
   gap: 12px;
 }
 #pend:not(:empty) {
   margin-top: 14px;
 }
 .card {
+  overflow-wrap: anywhere;
   border: 1px solid var(--warn);
   border-radius: var(--r3);
   padding: 12px 14px;
@@ -1133,7 +1135,6 @@ th {
 }
 .card.perm > b {
   display: block;
-  overflow-wrap: anywhere;
 }
 .row kbd {
   margin-left: 8px;

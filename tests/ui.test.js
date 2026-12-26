@@ -174,6 +174,43 @@ test('畫面：正在看的對話留在原本的位置，只標示出來', { ski
   assert.deepStrictEqual(p.errors, []);
 });
 
+test('畫面：內容再長，詢問框和訊息都不會撐出畫面', { skip }, async (t) => {
+  const { p, shot } = await setup(t);
+  await p.click('.it', '結帳金額算錯');
+  await p.see(`$('msgs').textContent.includes('查一下運費')`);
+  const wide = await p.js(`(async () => {
+    const x = 'node -e "' + 'v.lastSessionId.slice(0,8),'.repeat(30) + '"', q = 'x'.repeat(400), bad = [];
+    const cards = {
+      指令: { tool: 'Bash', detail: 'cd /d/Project; ' + x, risk: '推送到遠端（push）' },
+      一般: { tool: 'Bash', detail: x, canAlways: true },
+      其他: { tool: 'WebFetch', summary: '讀取 https://example.com/' + q, detail: q },
+      計畫: { tool: 'ExitPlanMode', detail: '# ' + q + '\\n\\n' + q + '\\n\\n| a | b |\\n|---|---|\\n| ' + q + ' | ' + q + ' |\\n\\n\`\`\`\\n' + x + '\\n\`\`\`' },
+      改檔: { tool: 'Edit', summary: '修改 ' + q, diff: { file: q, edits: [[q, x]] } },
+      提問: { kind: 'question', questions: [{ question: q, options: [{ label: q, description: q }, { label: 'b' }] }] },
+    };
+    for (const width of ['', '360px']) {
+      $('main').style.width = width;
+      for (const [k, d] of Object.entries(cards)) {
+        const c = card({ id: 'x', ...d });
+        $('pend').replaceChildren(c);
+        const room = $('box').getBoundingClientRect().right;
+        const out = [c, ...c.querySelectorAll('.row > *, label')].some((e) => e.getBoundingClientRect().right > room + 1);
+        if (out || $('log').scrollWidth > $('log').clientWidth) bad.push(k + width);
+      }
+    }
+    $('main').style.width = '';
+    $('pend').replaceChildren(card({ id: 'x', ...cards.指令 }));
+    $('log').scrollTop = 1e9;
+    return bad;
+  })()`);
+  await shot('long');
+  assert.deepStrictEqual(wide, []);
+  await send(p, 'y'.repeat(500));
+  await p.see(`$('msgs').textContent.includes('收到：yyy')`);
+  assert.ok(await p.js(`$('log').scrollWidth <= $('log').clientWidth`), '訊息裡的長字串');
+  assert.deepStrictEqual(p.errors, []);
+});
+
 test('畫面：做完再重新啟動，換好後畫面自己更新，剛完成的標記和草稿還在', { skip }, async (t) => {
   const { p, ids, a, shot } = await setup(t),
     pid = (await a.state()).pid;
