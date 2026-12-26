@@ -305,6 +305,27 @@ test('畫面：關視窗前，還有對話在執行才問；按取消就留著',
   await until(a.gone, '確定要關：程式結束，不再問第二次');
 });
 
+test('畫面：左下角看得到 GitHub 有沒有連上，點開可以看帳號', { skip }, async (t) => {
+  const { p, shot } = await setup(t);
+  const as = (v) =>
+    p.js(
+      `window.fetch = ((f) => (u, o) => u === '/api/github' ? Promise.resolve(new Response(JSON.stringify(${JSON.stringify(v)}))) : f(u, o))(window._f = window._f || fetch); loadGh()`,
+    );
+  const line = () => p.js(`$('gh').textContent + '|' + $('gh').className`);
+  await as({ tool: true, list: [{ name: 'bear', state: 'ok' }] });
+  assert.strictEqual(await line(), 'GitHubbear已連接|ghost ok');
+  await p.click('#gh');
+  await p.see(`document.querySelector('dialog.health').textContent.includes('重新檢查')`);
+  assert.ok(await p.js(`document.querySelector('dialog.health .hi.ok').textContent.includes('bear已連接')`));
+  await shot('github');
+  await p.click('dialog.health .row button', '關閉');
+  await as({ tool: true, list: [{ name: 'bear', state: 'expired' }] });
+  assert.strictEqual(await line(), 'GitHubbear登入過期|ghost bad');
+  await as({ tool: true, list: [] });
+  assert.strictEqual(await line(), 'GitHub沒有連接|ghost none');
+  assert.deepStrictEqual(p.errors, []);
+});
+
 test('畫面：做完再重新啟動，換好後畫面自己更新，剛完成的標記和草稿還在', { skip }, async (t) => {
   const { p, ids, a, shot } = await setup(t),
     pid = (await a.state()).pid;

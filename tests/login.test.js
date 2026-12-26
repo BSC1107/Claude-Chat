@@ -15,7 +15,7 @@ fs.writeFileSync(
   '[credential]\n\thelper = "!f() { test \\"$1\\" = get || return 0; while IFS== read -r k v; do test \\"$k\\" = username && u=$v; done; test -n \\"$u\\" && echo password=pw-$u; }; f"\n',
 );
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: p('cfg'), GIT_CONFIG_NOSYSTEM: '1' });
-const { pullAll, accounts, login, site } = require('../lib/pull');
+const { pullAll, accounts, status, login, site } = require('../lib/pull');
 fs.writeFileSync(p('accs'), 'bad\ngood\n');
 fs.writeFileSync(
   p('gcm.js'),
@@ -82,6 +82,13 @@ test('登入 GitHub：選對帳號才記住，選錯不動設定；登入可以�
   assert.deepStrictEqual(st(first), ['error+login', 'error+login']);
   assert.strictEqual(first[0].owner, 'me');
   assert.deepStrictEqual(await accounts(), ['bad', 'good']);
+  assert.deepStrictEqual(await status(), {
+    tool: true,
+    list: [
+      { name: 'bad', state: 'expired' },
+      { name: 'good', state: 'ok' },
+    ],
+  });
   const bad = await pullAll(all, [], '', { only: all, account: 'bad' });
   assert.deepStrictEqual(st(bad), ['error+login', 'error+login']);
   assert.match(bad[0].note, /bad 沒有這個專案的權限/);
@@ -101,5 +108,9 @@ test('登入 GitHub：選對帳號才記住，選錯不動設定；登入可以�
   while (!fs.existsSync(p('accs.pid')) || !fs.readFileSync(p('accs.pid'), 'utf8')) await new Promise((r) => setTimeout(r, 50));
   stop.abort();
   await assert.rejects(run, /已取消登入/);
+  site.url = 'http://127.0.0.1:1'; // 連不到
+  assert.ok((await status()).list.every((x) => x.state === 'offline'));
+  site.cmd = 'no-such-tool';
+  assert.deepStrictEqual(await status(), { tool: false, list: [] });
   assert.throws(() => process.kill(Number(fs.readFileSync(p('accs.pid'), 'utf8')), 0)); // 登入程式真的關了
 });

@@ -110,6 +110,7 @@ async function start(o) {
     },
   };
 }
+require('../lib/pull').site.cmd = 'no-such-tool'; // 不查這台電腦真的 GitHub 帳號
 const exports_ = {
   start,
   health: async () => ({ ok: true, version: '0.0.1', login: true, detail: '可以使用' }),

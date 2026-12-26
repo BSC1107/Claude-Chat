@@ -79,6 +79,7 @@ $('pull').onclick = async () => {
       try {
         r = await post('/api/login', {}, stop.signal);
         accs = r.accounts;
+        loadGh();
         msg = '登入好了，請選要用的帳號。';
       } catch (e) {
         msg = stop.signal.aborted ? '' : e.message;

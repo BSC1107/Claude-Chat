@@ -1743,6 +1743,49 @@ kbd {
   padding: 4px 8px;
   font-size: var(--t2);
 }
+/* GitHub 有沒有連上 */
+#gh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 3px 2px;
+  font-size: var(--t1);
+  text-align: left;
+}
+#gh span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#gh b {
+  margin: 0 6px;
+  color: var(--text);
+}
+#gh .dot {
+  flex: none;
+  background: var(--dim);
+}
+#gh.ok .dot {
+  background: var(--ok);
+}
+#gh.warn .dot,
+#gh.none .dot {
+  background: var(--warn);
+}
+#gh.bad .dot {
+  background: var(--bad);
+}
+#gh.bad small {
+  color: var(--bad);
+}
+#gh:hover span,
+#gh:hover small {
+  color: var(--text);
+}
 #pull:hover,
 #set:hover {
   border-color: var(--accent);
