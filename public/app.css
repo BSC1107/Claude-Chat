@@ -242,10 +242,6 @@ select {
 .it.on b {
   font-weight: 600;
 }
-.it b .ic {
-  color: var(--dim);
-  margin-right: 4px;
-}
 .it small {
   grid-column: 2;
   color: var(--dim);
@@ -1436,8 +1432,12 @@ dialog > .row:last-child {
 @media (hover: none) {
   .cp,
   .pre button,
-  .itw .mo {
+  .itw .mo,
+  .itw .pn {
     opacity: 1;
+  }
+  .itw .it {
+    padding-right: 68px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1512,7 +1512,8 @@ dialog > .row:last-child {
   flex: 1;
   min-width: 0;
 }
-.itw .mo {
+.itw .mo,
+.itw .pn {
   position: absolute;
   right: 4px;
   top: 50%;
@@ -1521,9 +1522,25 @@ dialog > .row:last-child {
   opacity: 0;
   background: var(--panel);
 }
+.itw .mo {
+  right: 35px;
+}
 .itw:hover .mo,
-.itw .mo:focus-visible {
+.itw:hover .pn,
+.itw .mo:focus-visible,
+.itw .pn:focus-visible,
+.itw.pinned .pn {
   opacity: 1;
+}
+/* 釘選的：圖釘一直看得到，標題讓出位置 */
+.itw.pinned .pn {
+  color: var(--accent);
+}
+.itw.pinned:not(:hover) .pn {
+  background: none;
+}
+.itw.pinned .it {
+  padding-right: 38px;
 }
 .itw.wait {
   background: color-mix(in srgb, var(--warn) var(--tint), transparent);

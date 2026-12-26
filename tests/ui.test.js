@@ -125,6 +125,26 @@ test('畫面：清單、搜尋、新對話、多選、設定、窄視窗', { ski
   await p.see(`!document.body.classList.contains('nav')`);
   assert.deepStrictEqual(p.errors, []);
 });
+test('畫面：清單上的圖釘，按一下釘選，再按一下取消', { skip }, async (t) => {
+  const { ids, p, a, shot } = await setup(t);
+  const pin = `[data-pin="${ids.c}"]`,
+    first = () => p.js(`document.querySelector('#list .it').dataset.sid`);
+  await p.see(`!!document.querySelector('${pin}')`);
+  assert.notStrictEqual(await first(), ids.c);
+  await p.click(pin);
+  await until(async () => (await a.one(ids.c)).pin, '釘選');
+  await p.see(`document.querySelector('${pin}').getAttribute('aria-pressed') === 'true'`);
+  assert.strictEqual(await first(), ids.c, '釘選的排到最上面');
+  assert.strictEqual(await p.js('sel'), '', '按圖釘不會點進那段對話');
+  assert.strictEqual(await p.js('document.activeElement.dataset.pin'), ids.c, '重畫後焦點還在圖釘上');
+  await shot('pin');
+  await p.click(pin);
+  await until(async () => !(await a.one(ids.c)).pin, '取消釘選');
+  await p.see(`document.querySelector('${pin}').getAttribute('aria-pressed') === 'false'`);
+  assert.notStrictEqual(await first(), ids.c);
+  assert.deepStrictEqual(p.errors, []);
+});
+
 test('畫面：做完再重新啟動，換好後畫面自己更新，剛完成的標記和草稿還在', { skip }, async (t) => {
   const { p, ids, a, shot } = await setup(t),
     pid = (await a.state()).pid;

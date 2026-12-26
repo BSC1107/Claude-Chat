@@ -76,6 +76,7 @@ function drawSide() {
       {
         class:
           'itw' +
+          (s.pin && !picking ? ' pinned' : '') +
           (s.status === 'waiting' ? ' wait' : s !== me && justDone(s) ? ' done' : '') +
           (s !== me && top.includes(s) && !popped.has(s.sid + s.status) ? ' in' : ''),
       },
@@ -106,6 +107,20 @@ function drawSide() {
             },
             icon('more'),
           ),
+      picking
+        ? null
+        : h(
+            'button',
+            {
+              class: 'pn ghost',
+              'data-pin': s.sid,
+              'aria-pressed': String(!!s.pin),
+              title: s.pin ? '取消釘選' : '釘選在最上面',
+              'aria-label': (s.pin ? '取消釘選：' : '釘選：') + s.title,
+              onclick: () => label(s, { pin: !s.pin }),
+            },
+            icon('pin'),
+          ),
     );
   const itemOf = (s, snip, x) =>
     h(
@@ -122,7 +137,7 @@ function drawSide() {
         },
       },
       h('i', { class: 'dot ' + (running(s) ? 'working' : unread.has(s.sid) && s.status !== 'waiting' ? 'new' : s.status) }),
-      h('b', {}, s.pin ? icon('pin') : null, s.title),
+      h('b', {}, s.title),
       snip
         ? h('small', { class: 'sn' }, snip)
         : h(
@@ -134,7 +149,8 @@ function drawSide() {
           ),
     );
   if ($('list')._s !== s2) {
-    const at = $('list').contains(document.activeElement) && document.activeElement.dataset.sid;
+    const on = $('list').contains(document.activeElement) && document.activeElement.dataset,
+      at = on && (on.sid || on.pin);
     $('list')._s = s2;
     $('list').replaceChildren(
       top.length
@@ -160,7 +176,7 @@ function drawSide() {
       rest > rows.length ? h('div', { class: 'more' }, `還有 ${rest - rows.length} 段，用搜尋找`) : '',
     );
     if (at) {
-      const b = [...$('list').querySelectorAll('.it')].find((x) => x.dataset.sid === at);
+      const b = [...$('list').querySelectorAll(on.pin ? '.pn' : '.it')].find((x) => (x.dataset.sid || x.dataset.pin) === at);
       if (b) b.focus({ preventScroll: true });
     }
   } // 重畫後，鍵盤選到的那一段要接回來
@@ -368,34 +384,35 @@ async function relink(s) {
     else toast(`改好了，${r.n} 段對話可以接續`);
   });
 }
+// 改名、釘選
+const label = (s, b) =>
+  act(async () => {
+    await post('/api/label', { sid: s.sid, ...b });
+    load();
+  });
 // 對話的更多操作（標題列 ⋯，或在左邊清單按右鍵）
 function more(s, x, y) {
   popFrom = document.activeElement;
   document.querySelectorAll('.pop').forEach((p) => p.remove());
   const it = (t, fn, cls) =>
-      h(
-        'button',
-        {
-          class: cls,
-          onclick: () => {
-            p.remove();
-            fn();
-          },
+    h(
+      'button',
+      {
+        class: cls,
+        onclick: () => {
+          p.remove();
+          fn();
         },
-        t,
-      ),
-    lab = (b) =>
-      act(async () => {
-        await post('/api/label', { sid: s.sid, ...b });
-        load();
-      });
+      },
+      t,
+    );
   const p = h(
     'div',
     { class: 'pop' },
-    it(s.pin ? '取消釘選' : '釘選在最上面', () => lab({ pin: !s.pin })),
+    it(s.pin ? '取消釘選' : '釘選在最上面', () => label(s, { pin: !s.pin })),
     it('改名…', async () => {
       const t = await confirmBox('對話名稱（清空就用回原本的）', '改名', s.title);
-      if (t !== false) lab({ title: t });
+      if (t !== false) label(s, { title: t });
     }),
     it('改過的檔案…', () => changesBox(s)),
     s.undone ? it('取消剛才的檔案復原', () => undoBack(s)) : null,
