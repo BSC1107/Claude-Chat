@@ -175,3 +175,36 @@ test('搜尋內容：不分大小寫、跨大檔案，工具結果不算', async
   assert.strictEqual(find('別的').length, 1);
   assert.strictEqual(find('沒有這個').length, 0);
 });
+test('清單的專案資料夾：拿那一行自己的，不拿夾在裡面的', async (t) => {
+  const d = temp(t),
+    id = '11111111-1111-4111-8111-111111111111';
+  write(
+    path.join(d, 'projects', 'p', id + '.jsonl'),
+    [
+      JSON.stringify({ type: 'api-request-blob', data: { cwd: '/c/Users/x' } }),
+      JSON.stringify({ type: 'user', message: { content: '你好' }, tool: { cwd: '/c/Users/x' }, cwd: 'C:\\Users\\x' }),
+    ].join('\n') + '\n',
+  );
+  const long = '22222222-1111-4111-8111-111111111111'; // 第一行就超過一次讀的量
+  write(
+    path.join(d, 'projects', 'p', long + '.jsonl'),
+    `{"type":"user","cwd":"/d/work","message":{"content":"${'字'.repeat(200000)}"}}\n${JSON.stringify({ type: 'ai-title', aiTitle: '很長' })}\n`,
+  );
+  const out = execFileSync(
+    process.execPath,
+    [
+      '-e',
+      `require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'sessions.js'))}).list().then((r) => console.log(JSON.stringify(r)))`,
+    ],
+    { env: { ...process.env, CLAUDE_CONFIG_DIR: d } },
+  );
+  assert.deepStrictEqual(
+    JSON.parse(out)
+      .map((x) => [x.cwd, x.title])
+      .sort(),
+    [
+      ['C:\\Users\\x', '你好'],
+      [win ? 'D:\\work' : '/d/work', '很長'],
+    ],
+  );
+});
