@@ -226,8 +226,10 @@ select {
 .it:hover {
   background: var(--panel);
 }
-.it.on {
-  background: color-mix(in srgb, var(--accent) var(--tint), transparent);
+/* 正在看的那段：左邊一條色條加底色，不用另外往上移 */
+.itw .it.on {
+  background: color-mix(in srgb, var(--accent) calc(var(--tint) * 1.4), transparent);
+  box-shadow: inset 3px 0 var(--accent);
 }
 .it b,
 .it small {
@@ -332,10 +334,6 @@ select {
   padding-bottom: 6px;
   margin-bottom: 6px;
   border-bottom: 1px solid var(--line);
-}
-.now .sec {
-  color: var(--accent);
-  padding-top: 0;
 }
 .now {
   max-height: 45vh;

@@ -3,9 +3,10 @@
 // ---------- 畫面 ----------
 const running = (s) => s.status === 'working' || (s.status !== 'waiting' && active(s));
 const doing = (s) => (s.status === 'working' ? s.activity || '執行中' : '背景還在做：' + (s.background[0].text || '工作'));
-// 清單分組：執行中 → 釘選 → 依日期
+// 清單分組：執行中 → 釘選 → 依日期。正在看的那段不往上移，留在原本的位置
+const lifted = (s) => running(s) && s.sid !== sel;
 function groupOf(s) {
-  if (running(s)) return '執行中';
+  if (lifted(s)) return '執行中';
   if (s.pin) return '釘選';
   const d = new Date();
   d.setHours(0, 0, 0, 0);
@@ -31,14 +32,14 @@ function drawSide() {
   const inF = (s) => !el.value || s.cwd === el.value,
     hit = state.sessions
       .filter((s) => inF(s) && (!q || (s.title + ' ' + s.cwd).toLowerCase().includes(q)))
-      .sort((a, b) => running(b) - running(a) || b.pin - a.pin),
+      .sort((a, b) => lifted(b) - lifted(a) || b.pin - a.pin),
     me = cur(),
     wait = state.sessions.filter((s) => s !== me && s.status === 'waiting'),
     done = state.sessions.filter((s) => s !== me && justDone(s)),
-    top = [me, ...wait, ...done].filter(Boolean),
+    top = [...wait, ...done],
     others = hit.filter((s) => !top.includes(s)),
-    rows = others.slice(0, 200),
-    rest = others.length; // 正在用的、等你處理的、剛做完還沒看的固定在最上面，不受搜尋和專案篩選影響
+    rows = others.filter((s, i) => i < 200 || s === me),
+    rest = others.length; // 等你處理的、剛做完還沒看的固定在最上面，不受搜尋和專案篩選影響
   const deep =
     q && found.q === q
       ? found.list.map((x) => ({ x, s: state.sessions.find((s) => s.sid === x.sid) })).filter((y) => y.s && inF(y.s) && !hit.includes(y.s))
@@ -157,7 +158,6 @@ function drawSide() {
         ? h(
             'div',
             { class: 'now' },
-            me ? [h('div', { class: 'sec' }, '正在使用'), row(me)] : null,
             wait.length ? [h('div', { class: 'sec warn' }, `等你處理（${wait.length}）`), wait.map((s) => row(s))] : null,
             done.length ? [h('div', { class: 'sec ok' }, `剛完成（${done.length}）`), done.map((s) => row(s))] : null,
           )
@@ -180,6 +180,7 @@ function drawSide() {
       if (b) b.focus({ preventScroll: true });
     }
   } // 重畫後，鍵盤選到的那一段要接回來
+  showOn();
   for (const el of $('list').querySelectorAll('[data-act]')) {
     const s = state.sessions.find((x) => x.sid === el.dataset.act),
       t = s && running(s) && `${base(s.cwd)}・${doing(s)}`;
@@ -236,6 +237,17 @@ function drawSide() {
     L.note ? h('span', { class: 'all' }, L.note) : '',
     L.extra ? h('span', { class: 'all' }, L.extra) : '',
   );
+}
+// 換了對話：清單捲到看得到那一段（已經看得到就不動）
+let shown = '';
+function showOn() {
+  const b = shown !== sel && $('list').querySelector('.it.on');
+  if (!b) return;
+  shown = sel;
+  const r = b.getBoundingClientRect(),
+    l = $('list').getBoundingClientRect(),
+    n = $('list').querySelector('.now');
+  if (r.top < (n ? n.getBoundingClientRect().bottom : l.top) || r.bottom > l.bottom) b.scrollIntoView({ block: 'center' });
 }
 function until(t) {
   // 距離重置還有多久

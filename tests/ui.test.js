@@ -145,6 +145,35 @@ test('畫面：清單上的圖釘，按一下釘選，再按一下取消', { ski
   assert.deepStrictEqual(p.errors, []);
 });
 
+test('畫面：正在看的對話留在原本的位置，只標示出來', { skip }, async (t) => {
+  const { ids, p, shot } = await setup(t);
+  const order = () => p.js(`[...document.querySelectorAll('#list .it')].map((x) => x.dataset.sid).join()`),
+    before = await order();
+  await p.click('.it', '文章分頁');
+  await p.see(`$('msgs').textContent.includes('加上分頁')`);
+  assert.strictEqual(await order(), before);
+  assert.strictEqual(await p.js(`[...document.querySelectorAll('#list [aria-current=true]')].map((x) => x.dataset.sid).join()`), ids.c);
+  assert.notStrictEqual(await p.js(`getComputedStyle(document.querySelector('.it.on')).boxShadow`), 'none');
+  await shot('current');
+  await p.click('.it', '首頁輪播圖');
+  await send(p, '慢');
+  await p.see(`running(cur())`);
+  assert.ok(
+    !(await p.js(`[...document.querySelectorAll('#list .sec')].some((x) => x.textContent === '執行中')`)),
+    '自己在看的不移到「執行中」',
+  );
+  await p.click('.it', '文章分頁');
+  await p.see(`[...document.querySelectorAll('#list .sec')].some((x) => x.textContent === '執行中')`);
+  await p.js(
+    `document.body.style.height = '430px'; $('list').style.minHeight = 0; $('list').scrollTop = 0; select('${ids.b}'); select('${ids.c}')`,
+  );
+  assert.ok(
+    await p.js(`document.querySelector('.it.on').getBoundingClientRect().bottom <= $('list').getBoundingClientRect().bottom + 1`),
+    '換過去的那段看得到',
+  );
+  assert.deepStrictEqual(p.errors, []);
+});
+
 test('畫面：做完再重新啟動，換好後畫面自己更新，剛完成的標記和草稿還在', { skip }, async (t) => {
   const { p, ids, a, shot } = await setup(t),
     pid = (await a.state()).pid;
