@@ -161,7 +161,7 @@ select {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
+  padding: 24px 12px 12px; /* 上面多留一點，不貼著視窗上緣；和 #head 一起調 */
   min-height: 0;
 }
 .top {
@@ -511,9 +511,9 @@ dialog input {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 18px;
+  padding: 19px 18px 9px;
   border-bottom: 1px solid var(--line);
-  min-height: 55px;
+  min-height: 69px;
 }
 .where {
   display: flex;
@@ -1287,7 +1287,7 @@ dialog::backdrop {
 }
 #toast {
   position: fixed;
-  inset: 66px auto auto calc(50% + 145px);
+  inset: 80px auto auto calc(50% + 145px);
   margin: 0;
   border: 0;
   overflow: visible;
@@ -1409,7 +1409,7 @@ dialog > .row:last-child {
   }
   #toast {
     left: 50%;
-    top: 66px;
+    top: 80px;
     max-width: calc(100vw - 24px);
   }
 }
