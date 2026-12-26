@@ -27,7 +27,7 @@ function healthBox() {
           'div',
           { class: 'hi ' + x.state },
           h('span', { class: 'hs', title: HEALTH[x.state][1] }, icon(HEALTH[x.state][0])),
-          h('div', {}, h('b', {}, x.name), h('span', {}, x.text), x.fix ? h('small', {}, x.fix) : null),
+          h('div', {}, h('b', {}, x.name), h('span', {}, x.who ? `已登入：${x.who}` : x.text), x.fix ? h('small', {}, x.fix) : null),
           FIXES[x.action] ? button(FIXES[x.action][0], () => fix(...FIXES[x.action])) : null,
         ),
       ),

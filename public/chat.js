@@ -380,7 +380,7 @@ function chips() {
         icon('x'),
       );
   $('chips').replaceChildren(
-    ...d.imgs.map((x, i) => h('div', { class: 'chip' }, h('img', { src: `data:${x.type};base64,${x.data}`, alt: '附圖' }), rm(d.imgs, i))),
+    ...d.imgs.map((x, i) => h('div', { class: 'chip' }, thumb(`data:${x.type};base64,${x.data}`), rm(d.imgs, i))),
     ...d.files.map((x, i) => h('div', { class: 'chip', title: x.name }, h('span', {}, x.name), rm(d.files, i))),
   );
   drawFoot();
@@ -424,6 +424,7 @@ function select(sid, at) {
   chat = null;
   limitN = 150;
   atEnd = true;
+  hold = 0;
   $('msgs').replaceChildren();
   $('partial').replaceChildren();
   $('ta').value = draft().text;

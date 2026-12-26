@@ -114,6 +114,7 @@ const exports_ = {
   start,
   health: async () => ({ ok: true, version: '0.0.1', login: true, detail: '可以使用' }),
   rateLimits: async () => ({
+    account: { email: 'bear@example.com' },
     rate_limits: {
       five_hour: { utilization: 38, resets_at: new Date(Date.now() + 7.2e6).toISOString() },
       seven_day: { utilization: 69, resets_at: new Date(Date.now() + 3e8).toISOString() },

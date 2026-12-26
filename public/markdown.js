@@ -141,6 +141,7 @@ function shots(t, cwd) {
     }),
   );
 }
+// 放大看圖：點一下或按 Esc 關掉
 function zoom(src) {
   const d = h('dialog', { class: 'zoom', onclick: () => d.close() }, h('img', { src, alt: '' }));
   d.addEventListener('close', () => d.remove());

@@ -306,10 +306,11 @@ async function rateLimits(cwd) {
     }
   })();
   try {
-    return await Promise.race([
-      q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }),
-      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 30000)),
-    ]);
+    const ask = async () => {
+      const usage = await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true });
+      return { ...usage, account: await q.accountInfo().catch(() => null) }; // 登入的是哪個帳號；查不到不影響額度
+    };
+    return await Promise.race([ask(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 30000))]);
   } finally {
     wake();
     try {

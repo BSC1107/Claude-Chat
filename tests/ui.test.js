@@ -211,6 +211,82 @@ test('畫面：內容再長，詢問框和訊息都不會撐出畫面', { skip }
   assert.deepStrictEqual(p.errors, []);
 });
 
+test('畫面：輕輕往上捲就捲得動；往上看時有新訊息、接上更早的，內容都不會跳', { skip }, async (t) => {
+  const a = await open(t);
+  const talk = Array.from({ length: 400 }, (_, i) => `第 ${i} 則，說一些話\n\n再一行`);
+  const sid = a.chat('Shop', '很長的對話', talk, 5);
+  const p = await page(t, a);
+  const gap = () => p.js(`$('log').scrollHeight - $('log').scrollTop - $('log').clientHeight`);
+  await p.click('.it', '很長的對話');
+  await p.see(`$('msgs').textContent.includes('第 399 則')`);
+  await wait(500);
+  assert.ok((await gap()) < 2, '一開始在最底');
+  await p.wheel(-8, 10); // 觸控板：一次只動一點點
+  await wait(300);
+  assert.ok((await gap()) >= 70, '捲得上去，不會一直被拉回最底：' + (await gap()));
+
+  await p.js(`$('log').scrollTop -= 1500`);
+  await wait(200);
+  await p.js(
+    `window._eye = [...$('msgs').children].find((x) => x.getBoundingClientRect().top > 200); window._y = _eye.getBoundingClientRect().top; 1`,
+  );
+  const same = () => p.js(`_eye.isConnected && Math.abs(_eye.getBoundingClientRect().top - _y) < 2`);
+  await a.post('/api/send', { sid, text: '新的一句' });
+  await p.see(`$('msgs').textContent.includes('收到：新的一句')`);
+  await wait(200);
+  assert.ok(await same(), '有新訊息時，正在看的留在原地、沒有重畫');
+  const had = await p.js('chat.msgs.length');
+  await p.js('older()');
+  assert.ok((await p.js('chat.msgs.length')) > had, '接上更早的');
+  assert.ok(await same(), '接上更早的時，正在看的留在原地');
+  for (let i = 0; i < 40 && (await p.js('chat.msgs.length < chat.total')); i++) {
+    await p.js(`$('log').scrollTop -= 2000`);
+    await wait(150);
+  }
+  await p.see(`$('msgs').textContent.includes('第 0 則')`, '一直往上捲，會自己接到第一則');
+  assert.deepStrictEqual(p.errors, []);
+});
+
+test('畫面：附圖可以點開看，送出前、送出後、重新打開都行', { skip }, async (t) => {
+  const { a, ids, p, shot } = await setup(t);
+  const png = `(() => { const c = document.createElement('canvas'); c.width = 600; c.height = 300; const x = c.getContext('2d'); x.fillStyle = '#d98a66'; x.fillRect(0, 0, 600, 300); return c.toDataURL('image/png').split(',')[1]; })()`;
+  const zoomed = async (what) => {
+    await p.see(`(() => { const i = document.querySelector('dialog.zoom[open] img'); return i && i.naturalWidth === 600; })()`, what);
+    await p.click('dialog.zoom img');
+    await p.see(`!document.querySelector('dialog.zoom')`);
+  };
+  await p.click('.it', '首頁輪播圖');
+  await p.see(`$('msgs').textContent.includes('改成自動播放')`);
+  const data = await p.js(png);
+  await p.js(`draft().imgs.push({ type: 'image/png', data: '${data}' }); chips()`);
+  await p.click('#chips .thumb');
+  await zoomed('送出前');
+  await send(p, '看圖');
+  await p.see(`$('msgs').textContent.includes('收到：看圖')`);
+  await p.see(`(document.querySelector('.msg .thumb img') || {}).naturalWidth === 600`);
+  await shot('pics');
+  assert.ok(!(await p.js(`$('msgs').textContent.includes('［附圖')`)));
+  await p.click('.msg .thumb');
+  await zoomed('送出後');
+
+  // 沒在執行的對話：從紀錄檔讀
+  const id = '11111111-2222-4333-8444-555555555555';
+  const content = [
+    { type: 'text', text: '舊圖' },
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data } },
+  ];
+  fs.appendFileSync(
+    path.join(a.cfg, 'projects', 'Blog', ids.c + '.jsonl'),
+    JSON.stringify({ type: 'user', uuid: id, cwd: a.proj('Blog'), timestamp: new Date().toISOString(), message: { content } }) + '\n',
+  );
+  await p.click('.it', '文章分頁');
+  await p.click('.msg .thumb');
+  await zoomed('紀錄裡的');
+  const pic = (q) => fetch(`${a.url}/api/pic?sid=${ids.c}&${q}`).then((r) => r.status);
+  assert.deepStrictEqual([await pic('id=' + id), await pic('id=' + id + '&i=5'), await pic('id=../../x')], [200, 404, 400]);
+  assert.deepStrictEqual(p.errors, []);
+});
+
 test('畫面：做完再重新啟動，換好後畫面自己更新，剛完成的標記和草稿還在', { skip }, async (t) => {
   const { p, ids, a, shot } = await setup(t),
     pid = (await a.state()).pid;
@@ -254,7 +330,7 @@ test('畫面：點進等批准的對話，批准按鈕直接看得到；往上�
     );
     if (i < 2) await p.click('.it', '別段');
   }
-  await p.js(`($('msgs').style.paddingBottom = '300px', $('log').dispatchEvent(new Event('scroll')))`);
+  await p.js(`($('msgs').lastElementChild.style.height = '1500px', $('log').dispatchEvent(new Event('scroll')))`);
   await wait(200);
   assert.ok(await p.js(`atEnd && $('log').scrollHeight - $('log').scrollTop - $('log').clientHeight < 2`), '內容變高時要繼續跟到底'); // 圖片剛好在捲動時載入
   await p.js(`$('log').scrollTop -= 600`);
@@ -312,6 +388,8 @@ test('畫面：健康檢查、刪除對話', { skip }, async (t) => {
   await p.see(`document.querySelectorAll('.hi').length >= 8`, '檢查完');
   assert.ok(await p.js(`document.querySelector('dialog.health').textContent.includes('30 天')`));
   await shot('health');
+  assert.ok(await p.js(`document.querySelector('dialog.health').textContent.includes('已登入：bear@example.com')`));
+  assert.ok(!(await (await fetch(a.url + '/api/health')).json()).report.includes('bear@example.com'), '報告會貼給別人看，不帶帳號');
   await p.click('.hi button', '不要自動刪');
   await p.see(`document.querySelectorAll('dialog').length === 2`);
   await p.click('dialog:last-of-type button.primary', '不要自動刪');

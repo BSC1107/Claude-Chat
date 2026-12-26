@@ -14,8 +14,18 @@ test('讀出使用者訊息，去掉系統標籤、列出附圖', () => {
       message: { content: [{ type: 'text', text: '你好<system-reminder>內部</system-reminder>' }, { type: 'image' }] },
     }),
   );
-  assert.deepStrictEqual(m, [{ r: 'u', t: '你好\n［附圖 1 張］', ts: 'T' }]);
+  assert.deepStrictEqual(m, [{ r: 'u', t: '你好\n［附圖 1 張］', ts: 'T', pics: 1 }]);
   assert.strictEqual(strip('<system-reminder>x</system-reminder>'), '');
+});
+test('忙的時候插進來說的話也讀得到；別的程式和背景通知不算', () => {
+  const q = (x) => line({ type: 'attachment', uuid: 'A', timestamp: 'T', attachment: { type: 'queued_command', source_uuid: 'S', ...x } });
+  const human = { commandMode: 'prompt', origin: { kind: 'human' } };
+  assert.deepStrictEqual(parseLine(q({ ...human, prompt: '等一下' })), [{ r: 'u', t: '等一下', ts: 'T', id: 'S' }]);
+  assert.deepStrictEqual(parseLine(q({ ...human, prompt: [{ type: 'text', text: '看圖' }, { type: 'image' }] })), [
+    { r: 'u', t: '看圖\n［附圖 1 張］', ts: 'T', id: 'S', pics: 1 },
+  ]);
+  assert.deepStrictEqual(parseLine(q({ commandMode: 'prompt', origin: { kind: 'peer' }, prompt: 'x' })), []);
+  assert.deepStrictEqual(parseLine(q({ commandMode: 'task-notification', origin: { kind: 'task-notification' }, prompt: 'x' })), []);
 });
 test('工具結果、子代理、系統訊息不顯示', () => {
   assert.deepStrictEqual(parseLine(line({ type: 'user', message: { content: [{ type: 'tool_result', content: 'x' }] } })), []);

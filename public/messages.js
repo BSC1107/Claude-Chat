@@ -143,6 +143,25 @@ async function changesBox(s) {
     list.replaceChildren(h('p', { class: 'hn' }, '讀不到：' + e.message));
   }
 }
+// 附上的圖：小圖，點一下放大
+const thumb = (src, onerror) =>
+  h(
+    'button',
+    { type: 'button', class: 'thumb', title: '點一下放大', 'aria-label': '放大看附圖', onclick: () => zoom(src) },
+    h('img', { src, alt: '附圖', onerror }),
+  );
+const NOTE = /\n?［附圖 \d+ 張］$/;
+function picsOf(m) {
+  if (!m.pics || !m.id) return null;
+  const box = h('div', { class: 'thumbs' });
+  for (let i = 0; i < m.pics; i++) {
+    const el = thumb(`/api/pic?sid=${encodeURIComponent(sel)}&id=${encodeURIComponent(m.id)}&i=${i}`, () =>
+      el.replaceWith(h('small', {}, '［附圖讀不到］')),
+    );
+    box.append(el);
+  }
+  return box;
+}
 function msgNode(m, undo) {
   if (m.r === 's' || m.r === 'n') return h('div', { class: 'msg ' + m.r }, m.t);
   if (m.r === 'a') {
@@ -152,16 +171,24 @@ function msgNode(m, undo) {
     d.append(h('button', { class: 'cp', title: '複製整則回覆', onclick: (e) => copy(m.t, e.target) }, '複製'));
     return d;
   }
-  const n = m.t.split('\n').length;
+  const pics = picsOf(m);
+  const text = pics ? m.t.replace(NOTE, '') : m.t;
+  const n = text.split('\n').length;
   const when = h('time', { datetime: m.ts || null }, clock(m.ts)); // 你交代的事：一段工作的標題，底下接著步驟和回覆
   const back = undo
     ? h('button', { class: 'cp', title: '把 Claude 改過的檔案，還原到這句話之前的內容', onclick: () => undoTo(m) }, '復原到這之前')
     : null;
-  if (!isLong(m.t)) return h('div', { class: 'msg u' + (n === 1 && m.t.length <= 80 ? ' hd' : '') }, h('div', {}, m.t), back, when);
+  if (!isLong(text))
+    return h('div', { class: 'msg u' + (n === 1 && text.length <= 80 ? ' hd' : '') }, h('div', {}, text, pics), back, when);
   return h(
     'div',
     { class: 'msg u' },
-    h('details', {}, h('summary', {}, clip(m.t.replace(/\s+/g, ' '), 120), h('span', {}, `（共 ${n} 行，點一下展開）`)), m.t),
+    h(
+      'div',
+      {},
+      h('details', {}, h('summary', {}, clip(text.replace(/\s+/g, ' '), 120), h('span', {}, `（共 ${n} 行，點一下展開）`)), text),
+      pics,
+    ),
     back,
     when,
   );
@@ -209,21 +236,42 @@ function drawLatest() {
   el.classList.toggle('new', below && !ask);
   el.classList.toggle('ask', ask);
 }
-// 只有真的往上捲才停下來不跟；圖片載入、內容變長時位置沒往上，要繼續跟到底，批准的按鈕才不會被擠到畫面外
-let lastTop = 0;
+// 只要往上捲就停下來不跟，一點點也算；圖片載入、內容變長時位置沒往上，要繼續跟到底，批准的按鈕才不會被擠到畫面外
+// 這裡不能自己動捲軸：滑鼠和觸控板是一小步一小步捲的，一動就會把還沒捲完的打斷，變成卡住捲不上去
+let lastTop = 0,
+  hold = 0; // 正在往上轉滾輪：到這個時間之前先不拉回最底
 log.addEventListener(
   'scroll',
   () => {
-    const top = log.scrollTop;
-    if (log.scrollHeight - top - log.clientHeight < 40) atEnd = true;
-    else if (top < lastTop - 1) atEnd = false;
+    const top = log.scrollTop,
+      gap = log.scrollHeight - top - log.clientHeight,
+      up = top < lastTop;
+    if (gap < 2) atEnd = true;
+    else if (up) atEnd = false;
+    else if (top > lastTop && gap < 40) atEnd = true;
     lastTop = top;
-    toEnd();
+    if (up && top < 3000) older(); // 快到頂了，先把更早的接上來
     drawLatest();
     drawAsk();
   },
   { passive: true },
 );
+log.addEventListener(
+  'wheel',
+  (e) => {
+    if (e.deltaY < 0 && !e.ctrlKey) hold = Date.now() + 200;
+  },
+  { passive: true },
+);
+// 接上更早的訊息
+let olderBusy = false;
+async function older() {
+  if (olderBusy || !chat || chat.total <= chat.msgs.length) return;
+  olderBusy = true;
+  limitN = chat.msgs.length + 60; // 一次少一點，才不會頓一下
+  await fetchChat();
+  olderBusy = false;
+}
 // 捲到長回覆中間時，上方留著「這是在回哪一句」，點一下回到那句
 let askT = 0;
 function drawAsk() {
@@ -251,11 +299,12 @@ $('ask').onclick = () => {
 };
 $('latest').firstChild.onclick = () => {
   atEnd = true;
+  hold = 0;
   toEnd();
   drawLatest();
 };
 const toEnd = () => {
-  if (atEnd) {
+  if (atEnd && Date.now() >= hold) {
     log.scrollTop = log.scrollHeight;
     lastTop = log.scrollTop;
   }
@@ -271,22 +320,20 @@ function drawMsgs() {
   }
   if (!chat) return box.replaceChildren(h('div', { class: 'empty' }, '讀取中…'));
   const want = blocks();
-  if (chat.total > chat.msgs.length) want.unshift({ key: 'more' + chat.total, more: 1 });
-  const have = [...box.children];
-  let i = 0;
-  while (i < want.length && i < have.length && have[i]._k === want[i].key) i++; // 前面沒變的不重畫，選取的文字和展開狀態才會留著
-  have.slice(i).forEach((x) => x.remove());
-  for (const b of want.slice(i)) {
+  if (chat.total > chat.msgs.length) want.unshift({ key: 'more' + (chat.total - chat.msgs.length), more: 1 });
+  // 往上看的時候，記住眼前這一則的位置，前後多了東西也留在原地
+  const edge = log.getBoundingClientRect().top;
+  const eye = atEnd ? null : [...box.children].find((x) => x._m && x.getBoundingClientRect().bottom > edge);
+  const eyeAt = eye && eye.getBoundingClientRect().top;
+  const have = new Map(); // 沒變的沿用、不重畫，選取的文字和展開狀態才會留著
+  for (const x of [...box.children]) have.set(x._k, [...(have.get(x._k) || []), x]);
+  const make = (b) => {
     const el = b.more
       ? h(
           'button',
           {
             class: 'more',
-            onclick: () => {
-              limitN += 300;
-              atEnd = false;
-              fetchChat();
-            },
+            onclick: older,
           },
           `顯示更早的（還有 ${chat.total - chat.msgs.length} 則）`,
         )
@@ -295,7 +342,17 @@ function drawMsgs() {
         : msgNode(b.m, b.undo);
     el._k = b.key;
     if (b.m) el._m = b.m;
-    box.append(el);
+    return el;
+  };
+  const next = want.map((b) => (have.get(b.key) || []).shift() || make(b));
+  for (const l of have.values()) for (const x of l) x.remove();
+  next.forEach((el, i) => {
+    if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+  });
+  if (eye && eye.isConnected) {
+    const moved = eye.getBoundingClientRect().top - eyeAt;
+    if (Math.abs(moved) > 1) log.scrollTop += moved;
+    lastTop = log.scrollTop;
   }
   const k = want.length ? want[want.length - 1].key : '';
   if (lastKey && k !== lastKey && !atEnd) below = true;
@@ -336,25 +393,37 @@ function doJump() {
   setTimeout(() => el.classList.remove('flash'), 2500);
   drawLatest();
 }
-let pT = 0;
+// 正在寫的回覆。越長重畫越花時間，就隔久一點再畫（最多五分之一的時間在畫），邊寫邊捲才不會卡
+let pT = 0,
+  pNext = 0;
 function drawPartial() {
+  if (!chat || !chat.partial) return $('partial').replaceChildren(); // 寫完了：馬上收掉，不要跟正式的那則同時出現
   if (pT) return;
-  pT = requestAnimationFrame(() => {
-    pT = 0;
-    $('partial').innerHTML = chat && chat.partial ? mdHtml(chat.partial) : '';
-    if (chat && chat.partial && !atEnd) below = true;
-    toEnd();
-    drawLatest();
-  });
+  pT = setTimeout(
+    () =>
+      requestAnimationFrame(() => {
+        pT = 0;
+        if (!chat || !chat.partial) return;
+        const t = performance.now();
+        $('partial').innerHTML = mdHtml(chat.partial);
+        if (!atEnd) below = true;
+        toEnd();
+        drawLatest();
+        void $('partial').offsetHeight; // 排版的時間也算進去
+        pNext = performance.now() + Math.min(500, (performance.now() - t) * 4);
+      }),
+    Math.max(0, pNext - performance.now()),
+  );
 }
 let fetchN = 0;
 async function fetchChat() {
   const sid = sel,
     n = ++fetchN,
-    from = jump && jump.sid === sid ? '&from=' + encodeURIComponent(jump.ts) : '';
+    from = jump && jump.sid === sid ? '&from=' + encodeURIComponent(jump.ts) : '',
+    start = chat && !(atEnd && chat.msgs.length > limitN + 100) ? '&start=' + (chat.total - chat.msgs.length) : ''; // 從畫面上的第一則開始拿；跟在最底、又太多時才收掉前面的
   if (!sid) return;
   try {
-    const r = await fetch(`/api/messages?n=${limitN}&sid=${encodeURIComponent(sid)}${from}`),
+    const r = await fetch(`/api/messages?n=${limitN}&sid=${encodeURIComponent(sid)}${from}${start}`),
       j = await r.json();
     if (sel !== sid || n !== fetchN) return;
     if (!r.ok) {

@@ -106,9 +106,17 @@ async function page(t, app) {
     await cmd('Input.insertText', { text });
     await wait(60);
   };
+  // 在對話上轉滾輪：dy 負的是往上，n 次
+  const wheel = async (dy, n = 1, gap = 16) => {
+    const [x, y] = await js(`(() => { const r = $('log').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    for (let i = 0; i < n; i++) {
+      await cmd('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: dy });
+      await wait(gap);
+    }
+  };
   const size = (width, height) => cmd('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   const shot = async (f) => fs.writeFileSync(f, Buffer.from((await cmd('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
   await see('!!state && !document.querySelector("#list:empty")', '畫面載入');
-  return { js, see, click, key, type, size, shot, errors };
+  return { cmd, wheel, js, see, click, key, type, size, shot, errors };
 }
 module.exports = { page, skip };

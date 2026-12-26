@@ -647,6 +647,7 @@ dialog input {
   font-size: var(--t1);
 }
 #log {
+  background: var(--bg); /* 有底色，瀏覽器捲動時才不用整塊重畫 */
   overflow-y: auto;
   scrollbar-gutter: stable;
   padding: 0 18px 18px;
@@ -760,9 +761,32 @@ dialog input {
   font-size: var(--t2);
   max-width: 260px;
 }
-.chip img {
+.thumb {
+  flex: none;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--r2);
+  cursor: zoom-in;
+}
+.thumb:hover {
+  border-color: var(--accent);
+}
+.thumb img {
+  display: block;
+  height: 72px; /* 高度固定，載入後內容才不會跳 */
+  min-width: 40px;
+  max-width: 200px;
+  object-fit: cover;
+}
+.chip .thumb img {
   height: 40px;
-  border-radius: var(--r1);
+  max-width: 120px;
+}
+.thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }
 .chip span {
   overflow: hidden;
@@ -1274,6 +1298,7 @@ dialog.zoom {
 }
 dialog.zoom img {
   display: block;
+  cursor: zoom-out;
   max-width: 92vw;
   max-height: 88vh;
 }
@@ -1842,6 +1867,17 @@ dialog.health {
 .hi b {
   display: inline-block;
   min-width: 8.5em;
+}
+.hi.ok > div,
+.hi.warn > div,
+.hi.bad > div {
+  display: grid;
+  grid-template-columns: 8.5em minmax(0, 1fr);
+}
+.hi.ok small,
+.hi.warn small,
+.hi.bad small {
+  grid-column: 2;
 }
 .hi small {
   display: block;
