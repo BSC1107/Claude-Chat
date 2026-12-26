@@ -351,6 +351,7 @@ function draw() {
   if (!state) return;
   document.body.classList.toggle('fresh', !sel);
   drawSide();
+  drawLogin();
   drawHead();
   if (!sel) drawMsgs();
   drawFoot();

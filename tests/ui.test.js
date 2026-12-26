@@ -165,7 +165,7 @@ test('畫面：正在看的對話留在原本的位置，只標示出來', { ski
   await p.click('.it', '文章分頁');
   await p.see(`[...document.querySelectorAll('#list .sec')].some((x) => x.textContent === '執行中')`);
   await p.js(
-    `document.body.style.height = '430px'; $('list').style.minHeight = 0; $('list').scrollTop = 0; select('${ids.b}'); select('${ids.c}')`,
+    `document.body.style.height = '480px'; $('list').style.minHeight = 0; $('list').scrollTop = 0; select('${ids.b}'); select('${ids.c}')`,
   );
   assert.ok(
     await p.js(`document.querySelector('.it.on').getBoundingClientRect().bottom <= $('list').getBoundingClientRect().bottom + 1`),
@@ -305,24 +305,36 @@ test('畫面：關視窗前，還有對話在執行才問；按取消就留著',
   await until(a.gone, '確定要關：程式結束，不再問第二次');
 });
 
-test('畫面：左下角看得到 GitHub 有沒有連上，點開可以看帳號', { skip }, async (t) => {
+test('畫面：左下角看得到 Claude 和 GitHub 有沒有連上，點開可以看帳號', { skip }, async (t) => {
   const { p, shot } = await setup(t);
   const as = (v) =>
     p.js(
       `window.fetch = ((f) => (u, o) => u === '/api/github' ? Promise.resolve(new Response(JSON.stringify(${JSON.stringify(v)}))) : f(u, o))(window._f = window._f || fetch); loadGh()`,
     );
+  await p.see(`$('cl').textContent === 'Claudebear已連接' && $('cl').classList.contains('ok')`, 'Claude 帳號');
+  assert.ok(await p.js(`$('cl').title.startsWith('bear@example.com')`));
   const line = () => p.js(`$('gh').textContent + '|' + $('gh').className`);
   await as({ tool: true, list: [{ name: 'bear', state: 'ok' }] });
-  assert.strictEqual(await line(), 'GitHubbear已連接|ghost ok');
+  assert.strictEqual(await line(), 'GitHubbear已連接|ghost conn ok');
   await p.click('#gh');
   await p.see(`document.querySelector('dialog.health').textContent.includes('重新檢查')`);
   assert.ok(await p.js(`document.querySelector('dialog.health .hi.ok').textContent.includes('bear已連接')`));
   await shot('github');
   await p.click('dialog.health .row button', '關閉');
+  await p.size(1000, 600);
+  await wait(200);
+  await shot('short');
+  assert.ok(
+    await p.js(`$('set').getBoundingClientRect().bottom <= innerHeight && $('list').clientHeight >= 100`),
+    '視窗矮的時候，按鈕還在畫面裡、清單還看得到',
+  );
+  await p.size(1200, 860);
   await as({ tool: true, list: [{ name: 'bear', state: 'expired' }] });
-  assert.strictEqual(await line(), 'GitHubbear登入過期|ghost bad');
+  assert.strictEqual(await line(), 'GitHubbear登入過期|ghost conn bad');
   await as({ tool: true, list: [] });
-  assert.strictEqual(await line(), 'GitHub沒有連接|ghost none');
+  await p.js(`state.login = { state: 'none', name: '' }; drawLogin()`);
+  assert.strictEqual(await p.js(`$('cl').textContent + '|' + $('cl').className`), 'Claude沒有登入|ghost conn bad');
+  assert.strictEqual(await line(), 'GitHub沒有連接|ghost conn none');
   assert.deepStrictEqual(p.errors, []);
 });
 

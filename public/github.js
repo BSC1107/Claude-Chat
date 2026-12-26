@@ -1,5 +1,23 @@
 'use strict';
-// GitHub 帳號：左下角顯示有沒有連上，點開可以看每個帳號、重新登入或登入別的
+// 左下角的連線狀態：Claude 帳號點開是健康檢查；GitHub 點開可以看每個帳號、重新登入或登入別的
+function conn(el, state, title, who, text) {
+  const sig = JSON.stringify([state, title, who, text]);
+  if (el._s === sig) return;
+  el._s = sig;
+  el.className = 'ghost conn ' + state;
+  el.title = title;
+  el.replaceChildren(
+    h('i', { class: 'dot' }),
+    h('span', {}, who[0], who[1] ? h('b', {}, who[1]) : null, who[2] || null),
+    h('small', {}, text),
+  );
+}
+function drawLogin() {
+  const L = state && state.login,
+    [cls, text] = !L ? ['', '檢查中…'] : { ok: ['ok', '已連接'], none: ['bad', '沒有登入'], offline: ['warn', '連不上'] }[L.state];
+  conn($('cl'), cls, (L && L.name ? L.name + '\n' : '') + '點一下看健康檢查', ['Claude', L ? L.name.split('@')[0] : ''], text); // 只顯示 @ 前面，截圖給別人看時才不會露出整個信箱
+}
+$('cl').onclick = () => healthBox();
 const GH = { ok: ['ok', '已連接'], expired: ['bad', '登入過期，要重新登入'], offline: ['warn', '現在連不上 GitHub，晚點再試'] };
 let gh = null; // { tool, list: [{ name, state }] }；null：還沒查到
 function drawGh() {
@@ -7,15 +25,10 @@ function drawGh() {
     good = l.filter((x) => x.state === 'ok'),
     bad = l.find((x) => x.state !== 'ok'),
     one = good[0] || bad;
-  const state = !gh ? '' : good.length ? 'ok' : one ? GH[one.state][0] : 'none';
+  const cls = !gh ? '' : good.length ? 'ok' : one ? GH[one.state][0] : 'none';
   const text = !gh ? '檢查中…' : good.length ? '已連接' : one ? { expired: '登入過期', offline: '連不上' }[one.state] : '沒有連接';
-  $('gh').className = 'ghost ' + state;
-  $('gh').title = l.map((x) => `${x.name}：${GH[x.state][1]}`).join('\n') || '點一下登入 GitHub';
-  $('gh').replaceChildren(
-    h('i', { class: 'dot' }),
-    h('span', {}, 'GitHub', one ? h('b', {}, one.name) : null, good.length > 1 ? `等 ${good.length} 個` : null),
-    h('small', {}, text),
-  );
+  const title = l.map((x) => `${x.name}：${GH[x.state][1]}`).join('\n') || '點一下登入 GitHub';
+  conn($('gh'), cls, title, ['GitHub', one ? one.name : '', good.length > 1 ? `等 ${good.length} 個` : ''], text);
 }
 async function loadGh() {
   try {
@@ -87,6 +100,7 @@ function ghBox() {
   look();
 }
 $('gh').onclick = ghBox;
+drawLogin();
 drawGh();
 loadGh();
 setInterval(() => {

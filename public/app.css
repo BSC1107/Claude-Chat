@@ -1449,7 +1449,16 @@ dialog > .row:last-child {
     display: none;
   }
   #limits {
-    gap: 2px;
+    gap: 2px 16px;
+    margin-bottom: 4px;
+  }
+  .conns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    margin-bottom: 4px;
+  }
+  .conn small {
+    display: none;
   }
   .now {
     position: static;
@@ -1743,47 +1752,49 @@ kbd {
   padding: 4px 8px;
   font-size: var(--t2);
 }
-/* GitHub 有沒有連上 */
-#gh {
+/* Claude、GitHub 有沒有連上 */
+.conns {
+  margin-bottom: 8px;
+}
+.conn {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  margin-bottom: 8px;
   padding: 3px 2px;
   font-size: var(--t1);
   text-align: left;
 }
-#gh span {
+.conn span {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#gh b {
+.conn b {
   margin: 0 6px;
   color: var(--text);
 }
-#gh .dot {
+.conn .dot {
   flex: none;
   background: var(--dim);
 }
-#gh.ok .dot {
+.conn.ok .dot {
   background: var(--ok);
 }
-#gh.warn .dot,
-#gh.none .dot {
+.conn.warn .dot,
+.conn.none .dot {
   background: var(--warn);
 }
-#gh.bad .dot {
+.conn.bad .dot {
   background: var(--bad);
 }
-#gh.bad small {
+.conn.bad small {
   color: var(--bad);
 }
-#gh:hover span,
-#gh:hover small {
+.conn:hover span,
+.conn:hover small {
   color: var(--text);
 }
 #pull:hover,
