@@ -41,6 +41,7 @@ function renewed() {
     [...drafts.values()].some((d) => d.imgs.length || d.files.length)
   )
     return false;
+  leave.quiet = true;
   location.reload();
   return true;
 }

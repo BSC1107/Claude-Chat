@@ -29,7 +29,10 @@ async function comeBack(pid) {
     await new Promise((r) => setTimeout(r, 300));
     try {
       const s = await (await fetch('/api/state')).json();
-      if (s.pid !== pid) return location.reload();
+      if (s.pid !== pid) {
+        leave.quiet = true;
+        return location.reload();
+      }
     } catch {
       /* 還沒起來 */
     }

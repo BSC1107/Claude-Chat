@@ -718,7 +718,25 @@ const light = (on) => {
   localStorage.setItem('light', on ? '1' : '');
 };
 light(localStorage.getItem('light') === null ? matchMedia('(prefers-color-scheme: light)').matches : !!localStorage.getItem('light'));
-// 關視窗就是結束程式：跟程式說一聲，它才不用等很久；還有對話在執行時，它會跳出視窗問要不要中斷
+// 關視窗就是結束程式。還有對話在執行時，關掉之前先問（瀏覽器的提示，字不能自己寫）；按取消就什麼都沒發生
+const leave = { at: 0, quiet: false }; // at：開始問的時間；quiet：只是重新整理，不用問
+addEventListener('keydown', (e) => {
+  if (e.key !== 'F5' && !(e.ctrlKey && e.code === 'KeyR')) return;
+  leave.quiet = true;
+  setTimeout(() => (leave.quiet = false), 2000);
+});
+addEventListener('beforeunload', (e) => {
+  const n = state ? state.sessions.filter(active).length : 0;
+  if (leave.quiet || !n) return;
+  e.preventDefault();
+  leave.at = performance.now();
+  setTimeout(() => {
+    leave.at = 0;
+    toast(`沒有關閉。${n} 段對話還在執行，關掉視窗會中斷它們`);
+  }, 1500); // 按了取消才會走到這裡
+});
+// 跟程式說一聲，它才不用等很久。真的有停下來問過（不是一瞬間就過去），它就不用再問一次
 addEventListener('pagehide', () => {
-  navigator.sendBeacon('/api/bye', new Blob(['{}'], { type: 'application/json' }));
+  const sure = leave.at > 0 && performance.now() - leave.at > 250;
+  navigator.sendBeacon('/api/bye', new Blob([JSON.stringify({ sure })], { type: 'application/json' }));
 });

@@ -101,6 +101,6 @@ server.on('listening', () => {
   watch();
   uploads.clean(UPLOADS);
   core.clean();
-  if (!NO_OPEN) openWindow();
+  if (!NO_OPEN && !RESTARTED) openWindow();
 });
 server.listen(PORT, HOST);

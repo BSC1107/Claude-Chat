@@ -21,7 +21,7 @@ const skip = !exe ? '找不到 Edge 或 Chrome' : typeof WebSocket === 'undefine
 const CODES = { Enter: 13, Escape: 27, Tab: 9, ArrowDown: 40, ArrowUp: 38 };
 async function page(t, app) {
   const prof = app.proj('browser');
-  spawn(
+  const browser = spawn(
     exe,
     [
       '--headless=new',
@@ -47,11 +47,13 @@ async function page(t, app) {
   });
   let n = 0;
   const waits = new Map(),
-    errors = [];
+    errors = [],
+    dialogs = []; // 瀏覽器自己跳出來的提示
   ws.onmessage = (m) => {
     const j = JSON.parse(m.data);
     if (j.method === 'Runtime.exceptionThrown')
       errors.push(j.params.exceptionDetails.exception?.description || j.params.exceptionDetails.text);
+    if (j.method === 'Page.javascriptDialogOpening') dialogs.push(j.params.type);
     if (waits.has(j.id)) {
       waits.get(j.id)(j.result || {});
       waits.delete(j.id);
@@ -63,11 +65,14 @@ async function page(t, app) {
       ws.send(JSON.stringify({ id: n, method, params }));
     });
   app.closing.push(async () => {
+    await Promise.race([cmd('Runtime.evaluate', { expression: 'leave.quiet = true' }), wait(1000)]); // 還有對話在執行也直接關，不問
     await Promise.race([cmd('Browser.close'), wait(2000)]);
     ws.close();
+    browser.kill(); // 分頁自己關掉的話，上面那句送不到
     await wait(300);
   });
   await cmd('Runtime.enable');
+  await cmd('Page.enable');
   const js = async (x) => {
     const r = await cmd('Runtime.evaluate', { expression: x, returnByValue: true, awaitPromise: true });
     if (r.exceptionDetails)
@@ -117,6 +122,6 @@ async function page(t, app) {
   const size = (width, height) => cmd('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   const shot = async (f) => fs.writeFileSync(f, Buffer.from((await cmd('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
   await see('!!state && !document.querySelector("#list:empty")', '畫面載入');
-  return { cmd, wheel, js, see, click, key, type, size, shot, errors };
+  return { cmd, wheel, js, see, click, key, type, size, shot, errors, dialogs };
 }
 module.exports = { page, skip };

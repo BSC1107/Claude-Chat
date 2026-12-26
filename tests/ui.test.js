@@ -287,6 +287,24 @@ test('畫面：附圖可以點開看，送出前、送出後、重新打開都�
   assert.deepStrictEqual(p.errors, []);
 });
 
+test('畫面：關視窗前，還有對話在執行才問；按取消就留著', { skip }, async (t) => {
+  const { p, a, ids } = await setup(t);
+  await p.click('.it', '結帳金額算錯');
+  await send(p, '慢');
+  await p.see(`running(cur())`);
+  p.cmd('Page.close');
+  await until(() => p.dialogs.join() === 'beforeunload', '關掉之前先問');
+  await wait(400);
+  await p.cmd('Page.handleJavaScriptDialog', { accept: false });
+  await p.see(`$('toast').textContent.includes('沒有關閉')`);
+  assert.strictEqual((await a.one(ids.a)).status, 'working');
+  p.cmd('Page.close');
+  await until(() => p.dialogs.length === 2, '再關一次');
+  await wait(400);
+  p.cmd('Page.handleJavaScriptDialog', { accept: true }); // 分頁關了就不會有回應，不用等
+  await until(a.gone, '確定要關：程式結束，不再問第二次');
+});
+
 test('畫面：做完再重新啟動，換好後畫面自己更新，剛完成的標記和草稿還在', { skip }, async (t) => {
   const { p, ids, a, shot } = await setup(t),
     pid = (await a.state()).pid;

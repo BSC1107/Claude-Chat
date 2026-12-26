@@ -28,7 +28,8 @@ async function until(fn, what, ms = 15000) {
   }
   throw new Error('等不到：' + what);
 }
-async function open(t) {
+// window：連開視窗、關視窗的部分也要測（不會真的開，記在 window.log）
+async function open(t, { window = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-test-')),
     cfg = path.join(dir, 'claude'),
     port = await freePort(),
@@ -61,11 +62,18 @@ async function open(t) {
     TEMP: path.join(dir, 'tmp'), // 刪對話會清系統暫存區裡的東西，測試不能碰到真的
     TMP: path.join(dir, 'tmp'),
     TMPDIR: path.join(dir, 'tmp'),
-    NODE_OPTIONS: `--require "${path.join(__dirname, 'fake-claude.js').replace(/\\/g, '/')}"`,
+    NODE_OPTIONS: ['fake-claude.js', ...(window ? ['fake-window.js'] : [])]
+      .map((f) => `--require "${path.join(__dirname, f).replace(/\\/g, '/')}"`)
+      .join(' '),
   };
   delete env.NODE_TEST_CONTEXT;
   fs.mkdirSync(env.TEMP);
-  spawn(process.execPath, ['server.js', '--no-open'], { cwd: path.join(__dirname, '..'), env, stdio: 'ignore', windowsHide: true });
+  spawn(process.execPath, ['server.js', ...(window ? [] : ['--no-open'])], {
+    cwd: path.join(__dirname, '..'),
+    env,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
   const state = async () => (await fetch(url + '/api/state')).json();
   const post = async (p, body) => {
     const r = await fetch(url + p, {
@@ -98,6 +106,15 @@ async function open(t) {
     chat,
     state,
     post,
+    // 程式結束了沒：只看連接埠，不送請求（送了它會以為還有人在用）
+    gone: () =>
+      new Promise((ok) => {
+        const c = net.connect(port, '127.0.0.1', () => {
+          c.destroy();
+          ok(false);
+        });
+        c.on('error', () => ok(true));
+      }),
     proj: (p) => path.join(dir, p),
     one: async (sid) => (await state()).sessions.find((s) => s.sid === sid),
   };

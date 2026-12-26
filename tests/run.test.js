@@ -95,6 +95,32 @@ test('漏接的錯誤：程式不會關掉，會寫進紀錄', async (t) => {
   }, '寫進紀錄');
   assert.strictEqual((await a.state()).pid, pid);
 });
+test('關視窗時還有對話在執行：按否會把視窗開回來（重新啟動過也一樣），按是才結束；畫面問過的不再問', async (t) => {
+  const a = await open(t, { window: true });
+  const sid = a.chat('Shop', 'x', ['問', '答'], 5);
+  const log = (n = 0) => fs.readFileSync(path.join(a.dir, 'window.log'), 'utf8').trim().split('\n').slice(n).join();
+  await until(() => log() === 'open', '啟動時開視窗');
+  const { pid } = await a.state();
+  await a.post('/api/restart');
+  await until(async () => (await a.state()).pid !== pid, '重新啟動');
+  assert.strictEqual(log(), 'open', '重新啟動時視窗還在，不用再開');
+
+  // 像視窗一樣連上，再關掉
+  const visit = async (bye) => {
+    const stop = new AbortController();
+    await fetch(a.url + '/api/events', { signal: stop.signal });
+    await a.post('/api/bye', bye);
+    stop.abort();
+  };
+  await a.post('/api/send', { sid, text: '慢' });
+  await visit({});
+  await until(() => log(1) === 'ask,open', '按否：視窗開回來');
+  assert.strictEqual((await a.one(sid)).status, 'working', '對話照常繼續');
+  await visit({ sure: true });
+  await until(a.gone, '已經問過：直接結束');
+  assert.strictEqual(log(1), 'ask,open', '沒有再問一次');
+});
+
 test('設定檔壞掉：用備份救回名稱和釘選，壞的那份留著', (t) => {
   const { load, write } = require('../lib/config'),
     d = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-test-')),

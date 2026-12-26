@@ -167,7 +167,7 @@ select {
 .top {
   display: flex;
   align-items: center;
-  gap: 2px;
+  min-height: 32px; /* 和右邊的標題對齊 */
 }
 .top b {
   flex: 1;
@@ -273,15 +273,23 @@ select {
     opacity: 0.35;
   }
 }
+#base {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
 #limits {
+  margin-bottom: 10px;
   font-variant-numeric: tabular-nums;
   font-size: var(--t1);
   color: var(--dim);
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: 4px 16px;
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
   line-height: 1.5;
 }
 #limits .lh,
@@ -1485,10 +1493,6 @@ dialog > .row:last-child {
 #update:hover {
   text-decoration: underline;
 }
-.top .ghost {
-  padding: 2px 6px;
-  font-size: var(--t2);
-}
 .fr {
   display: flex;
   gap: 4px;
@@ -1499,11 +1503,10 @@ dialog > .row:last-child {
 .fr button {
   padding: 4px 8px;
 }
-.top .ic,
+.tools .ic,
 .fr .ic {
   color: inherit;
 }
-.top .ghost:hover,
 .fr .ghost:hover {
   color: var(--text);
 }
@@ -1734,14 +1737,13 @@ kbd {
 #set {
   display: flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  gap: 6px;
   white-space: nowrap;
-}
-#set {
-  margin-left: 4px;
-  padding: 3px 10px;
+  padding: 4px 8px;
   font-size: var(--t2);
 }
+#pull:hover,
 #set:hover {
   border-color: var(--accent);
 }
