@@ -89,6 +89,7 @@ const store = (k, v) => {
 };
 // 提示。給了 sid 就可以點：直接到那段對話，也留久一點
 function toast(t, sid) {
+  if (sid && document.body.classList.contains('nav')) return; // 清單正打開著，上面就看得到
   const el = $('toast'),
     hide = () => {
       el.classList.remove('show');
@@ -102,6 +103,7 @@ function toast(t, sid) {
         select(sid);
       }
     : null;
+  toast.done = (only) => sid && (!only || only === sid) && hide(); // 已經去看了就收起來，不擋住內容
   el.classList.toggle('go', !!sid);
   el._ask = false;
   if (el.matches(':popover-open')) el.hidePopover();
@@ -322,16 +324,35 @@ $('ta').addEventListener('dblclick', (e) => {
   }
 });
 
+// 程式每次啟動都會換鑰匙；畫面還沒換新時（例如有圖片還沒送出），先拿新的再送一次
+const keyIn = (doc) => doc.querySelector('meta[name="chat-key"]')?.content || '';
+let chatKey = keyIn(document);
+const TAB = crypto.randomUUID(); // 這個視窗的編號：關掉時告訴程式是哪一個
 async function post(url, body, signal) {
-  const r = await fetch(url, {
-    method: 'POST',
-    signal,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body, (k, v) => pasteFull(v)),
-  }).catch(() => {
-    throw new Error('連不上 Claude Chat，請重新執行 start.cmd');
-  });
-  const j = await r.json().catch(() => ({}));
+  const send = () =>
+    fetch(url, {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json', 'X-Chat-Key': chatKey },
+      body: JSON.stringify(body, (k, v) => pasteFull(v)),
+    });
+  // 送訊息：換網路、VPN 斷線時，瀏覽器可能收不到回應，其實已經送到了。帶著同一個編號再試，程式只會收一次
+  const again = url === '/api/send' ? [300, 1000] : [];
+  if (again.length) body = { ...body, once: crypto.randomUUID() };
+  let r, j;
+  for (let i = 0; !j; i++) {
+    try {
+      r = await send();
+      if (r.status === 403) {
+        chatKey = keyIn(new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html'));
+        r = await send();
+      }
+      j = again.length ? await r.json() : await r.json().catch(() => ({}));
+    } catch {
+      if (i >= again.length) throw new Error('連不上 Claude Chat，請重新執行 start.cmd');
+      await new Promise((ok) => setTimeout(ok, again[i]));
+    }
+  }
   if (!r.ok) throw Object.assign(new Error(j.error || '操作失敗'), j);
   return j;
 }

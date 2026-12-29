@@ -1,6 +1,6 @@
 'use strict';
 // 測試用的假 Claude：用 NODE_OPTIONS=--require 先載入，蓋掉 runtime/claude.js。不連網、不花額度。
-// 訊息裡有「慢」：一直執行到收到「好了」；「卡住」：叫停也沒反應；「改檔」：把這句話寫進 cart.js；「出錯」：丟出沒人接的錯誤；「當掉」：做到一半程序不見；「怪事」：夾一則看不懂的內容；「過期」：登入過期；「背景」：先回覆、背景繼續做，收到「做好了」才結束；「批准」：要跑一般指令；「危險」：要跑高風險指令；其他：直接回覆
+// 訊息裡有「慢」：一直執行到收到「好了」；「卡住」：叫停也沒反應；「改檔」：把這句話寫進 cart.js（有「還原會失敗」的，復原時會失敗）；「出錯」：丟出沒人接的錯誤；「當掉」：做到一半程序不見；「怪事」：夾一則看不懂的內容；「過期」：登入過期；「背景」：先回覆、背景繼續做，收到「做好了」才結束；「批准」：要跑一般指令；「危險」：要跑高風險指令；其他：直接回覆
 const fs = require('fs');
 const path = require('path');
 const backups = new Map(); // 訊息編號 → [檔案, 改之前的內容]
@@ -38,7 +38,7 @@ async function start(o) {
     if (text.includes('改檔')) {
       const f = path.join(o.cwd, 'cart.js');
       const was = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null;
-      backups.set(id, [f, was]);
+      backups.set(id, [f, was, text.includes('還原會失敗')]);
       fs.writeFileSync(f, text);
       push({
         type: 'ToolStarted',
@@ -78,7 +78,8 @@ async function start(o) {
     },
     rewind: async (id, dry) => {
       if (!backups.has(id)) return { ok: false, files: [], error: 'No file checkpoint' };
-      const [f, was] = backups.get(id);
+      const [f, was, bad] = backups.get(id);
+      if (bad && !dry) return { ok: false, files: [], error: '測試用的失敗' };
       if (!dry) was === null ? fs.rmSync(f, { force: true }) : fs.writeFileSync(f, was);
       return { ok: true, files: [f], error: '', skipped: 0 };
     },

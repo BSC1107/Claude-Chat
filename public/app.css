@@ -16,6 +16,8 @@
   --add: rgba(111, 191, 139, 0.14);
   --del: rgba(229, 120, 109, 0.14);
   --tint: 16%;
+  --hover: color-mix(in srgb, var(--text) 10%, transparent);
+  --lift: 0 8px 28px rgba(0, 0, 0, 0.3); /* 選單浮起來的陰影 */
   --mine: color-mix(in srgb, var(--accent) var(--tint), var(--bg)); /* 你說的話的底色，不透明 */
   --t1: 12px;
   --t2: 14px;
@@ -74,8 +76,11 @@ button {
   border-radius: var(--r2);
   padding: 4px 12px;
 }
-button:hover:not(:disabled) {
+button:where(:hover:not(:disabled)) {
   border-color: var(--dim);
+}
+small {
+  font-size: var(--t1);
 }
 button.primary:hover:not(:disabled),
 #send:hover:not(:disabled) {
@@ -139,6 +144,24 @@ input {
   color: var(--dim);
   padding: 2px 8px;
 }
+/* 沒有外框的按鈕：滑過去只加一層淡底色，不冒出外框。底色半透明，放在哪種底上都合 */
+.ghost:where(:hover:not(:disabled)) {
+  border-color: transparent;
+  background: var(--hover);
+  color: var(--text);
+}
+/* 只有圖示的按鈕：一律同樣大小的正方形 */
+.ib {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+.ib:focus-visible {
+  outline-offset: -2px;
+}
 .danger {
   color: var(--bad);
 }
@@ -153,6 +176,17 @@ select {
   border-radius: var(--r2);
   padding: 5px 9px;
   min-width: 0;
+}
+select {
+  appearance: none;
+  padding-right: 30px;
+  text-overflow: ellipsis;
+  background: var(--panel)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238a847b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6.5l4 4 4-4'/%3E%3C/svg%3E")
+    no-repeat right 9px center / 14px;
+}
+select:hover {
+  border-color: var(--dim);
 }
 
 #side {
@@ -223,13 +257,13 @@ select {
   border-radius: var(--r2);
   line-height: 1.45;
 }
-.it:hover {
+.itw:hover .it {
   background: var(--panel);
 }
-/* 正在看的那段：左邊一條色條加底色，不用另外往上移 */
+/* 正在看的那段：底色加一圈細框，不用另外往上移 */
 .itw .it.on {
   background: color-mix(in srgb, var(--accent) calc(var(--tint) * 1.4), transparent);
-  box-shadow: inset 3px 0 var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .it b,
 .it small {
@@ -305,6 +339,9 @@ select {
   align-items: center;
   justify-content: space-between;
 }
+#limits .ib {
+  margin-right: -7px; /* 圖示和下面的數字靠右對齊 */
+}
 #limits .lr {
   display: flex;
   justify-content: space-between;
@@ -342,8 +379,6 @@ select {
   padding-bottom: 6px;
   margin-bottom: 6px;
   border-bottom: 1px solid var(--line);
-}
-.now {
   max-height: 45vh;
   overflow-y: auto;
 }
@@ -449,6 +484,7 @@ select {
   padding: 4px;
   display: grid;
   min-width: 210px;
+  box-shadow: var(--lift);
 }
 .pop button {
   border: 0;
@@ -534,9 +570,6 @@ dialog input {
   margin-left: -7px;
   font-size: var(--t1);
 }
-.where button:hover {
-  color: var(--text);
-}
 .where button span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -557,10 +590,6 @@ dialog input {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.mdl:hover,
-.ctx.ghost:hover {
-  color: var(--text);
 }
 .mdl .ic:last-child:not(:first-child) {
   width: 0.95em;
@@ -586,7 +615,6 @@ dialog input {
   font-weight: 400;
 }
 .pop.mm {
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
   width: 292px;
   overflow-y: auto;
   padding: 6px;
@@ -1175,7 +1203,7 @@ th {
   font-weight: 400;
   background: none;
   border-color: currentColor;
-  opacity: 0.65;
+  opacity: 0.9;
 }
 .row {
   display: flex;
@@ -1315,7 +1343,7 @@ dialog::backdrop {
 }
 #toast {
   position: fixed;
-  inset: 80px auto auto calc(50% + 145px);
+  inset: 14px auto auto calc(50% + 145px); /* 在標題列上，不擋對話內容 */
   margin: 0;
   border: 0;
   overflow: visible;
@@ -1339,6 +1367,18 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+#toast.go {
+  max-width: min(560px, calc(100vw - 430px)); /* 右邊的 ⋯ 要按得到 */
+}
+#toast.go span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lost #toast {
+  top: 80px;
 }
 #toast.show {
   opacity: 1;
@@ -1426,19 +1466,31 @@ dialog > .row:last-child {
     line-height: 1;
   }
   .attn #head .navb::after {
-    content: '';
+    content: var(--n);
     position: absolute;
-    top: 2px;
-    right: 3px;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
+    top: -3px;
+    right: -5px;
+    min-width: 16px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: 8px;
+    background: var(--ok);
+    color: var(--bg);
+    font-size: var(--t1);
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+  }
+  .ask #head .navb::after {
     background: var(--warn);
   }
   #toast {
     left: 50%;
-    top: 80px;
-    max-width: calc(100vw - 24px);
+    top: 8px;
+    max-width: calc(100vw - 120px); /* 兩邊的按鈕要按得到 */
+  }
+  #toast.go {
+    max-width: calc(100vw - 120px);
   }
 }
 @media (max-height: 640px) {
@@ -1473,12 +1525,11 @@ dialog > .row:last-child {
 @media (hover: none) {
   .cp,
   .pre button,
-  .itw .mo,
-  .itw .pn {
+  .ra button {
     opacity: 1;
   }
-  .itw .it {
-    padding-right: 68px;
+  .itw .it:has(+ .ra) {
+    padding-right: 72px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1486,21 +1537,6 @@ dialog > .row:last-child {
     animation: none !important;
     transition: none !important;
   }
-}
-#update {
-  font-size: var(--t2);
-  padding: 7px 10px;
-  border: 1px solid var(--accent);
-  border-radius: var(--r2);
-  color: var(--accent);
-  text-decoration: none;
-  text-align: center;
-}
-#update[hidden] {
-  display: none;
-}
-#update:hover {
-  text-decoration: underline;
 }
 .fr {
   display: flex;
@@ -1515,9 +1551,6 @@ dialog > .row:last-child {
 .tools .ic,
 .fr .ic {
   color: inherit;
-}
-.fr .ghost:hover {
-  color: var(--text);
 }
 #bulk {
   display: flex;
@@ -1548,35 +1581,32 @@ dialog > .row:last-child {
   flex: 1;
   min-width: 0;
 }
-.itw .mo,
-.itw .pn {
+/* 這一列的 ⋯ 和圖釘：滑過去或用鍵盤移到才出現，標題讓出位置，不會被蓋住 */
+.ra {
   position: absolute;
-  right: 4px;
+  right: 6px;
   top: 50%;
   translate: 0 -50%;
-  padding: 0 7px;
+  display: flex;
+  gap: 2px;
+}
+.ra button {
   opacity: 0;
-  background: var(--panel);
 }
-.itw .mo {
-  right: 35px;
-}
-.itw:hover .mo,
-.itw:hover .pn,
-.itw .mo:focus-visible,
-.itw .pn:focus-visible,
+.itw:hover .ra button,
+.ra:has(:focus-visible) button,
 .itw.pinned .pn {
   opacity: 1;
 }
-/* 釘選的：圖釘一直看得到，標題讓出位置 */
+.itw.pinned .it {
+  padding-right: 42px;
+}
+.itw:hover .it:has(+ .ra),
+.itw:has(.ra :focus-visible) .it {
+  padding-right: 72px;
+}
 .itw.pinned .pn {
   color: var(--accent);
-}
-.itw.pinned:not(:hover) .pn {
-  background: none;
-}
-.itw.pinned .it {
-  padding-right: 38px;
 }
 .itw.wait {
   background: color-mix(in srgb, var(--warn) var(--tint), transparent);
@@ -1650,13 +1680,13 @@ dialog.ask3 .row {
   justify-content: flex-end;
 }
 #update {
-  padding: 0;
-  border: 0;
   display: grid;
   gap: 2px;
+  font-size: var(--t2);
+  text-align: center;
 }
-#update:hover {
-  text-decoration: none;
+#update[hidden] {
+  display: none;
 }
 #update a {
   color: var(--dim);
@@ -1688,6 +1718,12 @@ dialog.ask3 .row {
 ::highlight(hit) {
   background: var(--warn);
   color: #1b120d;
+}
+dialog .sec {
+  padding-inline: 0;
+}
+dialog p {
+  margin: 8px 0;
 }
 dialog p {
   white-space: pre-line;
@@ -1754,14 +1790,14 @@ kbd {
 }
 /* Claude、GitHub 有沒有連上 */
 .conns {
-  margin-bottom: 8px;
+  margin: 0 -6px 8px;
 }
 .conn {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 3px 2px;
+  padding: 3px 7px;
   font-size: var(--t1);
   text-align: left;
 }

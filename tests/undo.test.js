@@ -4,7 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const { open, until } = require('./app');
+const undo = require('../lib/undo');
 const { parseLine, changesOf } = require('../lib/sessions');
 
 test('改動總覽：同一個檔案算一起，失敗的不算，最近改的在上面', () => {
@@ -30,6 +32,21 @@ test('改動總覽：同一個檔案算一起，失敗的不算，最近改的�
       ['b.js', 1, [['', '新']]],
     ],
   );
+});
+test('連續復原：第二次沒動到的檔案，中間改過的還是會提醒', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => undo.forget('test-mark'));
+  const [a, b] = ['a', 'b'].map((n) => path.join(dir, n));
+  for (const f of [a, b]) fs.writeFileSync(f, '一');
+  await undo.keep('test-mark', [a, b]);
+  for (const f of [a, b]) fs.writeFileSync(f, '二');
+  await undo.mark('test-mark', [a, b]);
+  fs.writeFileSync(b, '自己改的');
+  await undo.keep('test-mark', [a]);
+  fs.writeFileSync(a, '三');
+  await undo.mark('test-mark', [a]);
+  assert.deepStrictEqual(await undo.touched('test-mark'), [b]);
 });
 test('紀錄檔裡失敗的步驟記得原因', () => {
   const meta = { bad: new Map() };
@@ -72,6 +89,13 @@ test('復原：還原到那句話之前；反悔可以取消，連自己改的�
   assert.strictEqual(read(), '自己後來改的');
   assert.strictEqual((await undo('back')).code, 404);
 
+  await undo('do', two.id);
+  fs.writeFileSync(f, '復原後又改的');
+  const no = await undo('back');
+  assert.deepStrictEqual([no.code, no.touched, read()], [409, ['cart.js'], '復原後又改的'], '先問，不能直接蓋掉');
+  assert.strictEqual((await a.post('/api/undo', { sid, action: 'back', force: true })).n, 1);
+  assert.strictEqual(read(), '自己後來改的');
+
   await undo('do', one.id);
   assert.strictEqual(read(), null, '那時候還沒有這個檔案');
   await undo('back');
@@ -82,6 +106,13 @@ test('復原：還原到那句話之前；反悔可以取消，連自己改的�
   assert.strictEqual(read(), null);
   await undo('back');
   assert.strictEqual(read(), '自己後來改的', '連續復原兩次再取消，要回到最初的樣子');
+
+  await undo('do', two.id);
+  fs.writeFileSync(f, '兩次復原中間改的');
+  await undo('do', one.id);
+  assert.strictEqual(read(), null);
+  await undo('back');
+  assert.strictEqual(read(), '兩次復原中間改的', '中間自己改的不能不見');
 
   await undo('do', two.id);
   await say('改檔三');
@@ -95,4 +126,22 @@ test('復原：還原到那句話之前；反悔可以取消，連自己改的�
   assert.strictEqual((await undo('look', '不存在')).code, 409);
   await a.post('/api/send', { sid, text: '慢' });
   assert.strictEqual((await undo('do', two.id)).code, 409, '執行中不能復原');
+});
+test('復原沒成功之後自己又改過：再復原一次、取消，要回到自己改的', async (t) => {
+  const a = await open(t),
+    sid = a.chat('Shop', '甲', ['問', '答'], 5),
+    f = path.join(a.proj('Shop'), 'cart.js'),
+    msgs = async () => (await (await fetch(`${a.url}/api/messages?sid=${sid}`)).json()).msgs;
+  for (const text of ['改檔一', '改檔二', '改檔還原會失敗']) {
+    await a.post('/api/send', { sid, text });
+    await until(async () => (await a.one(sid)).status === 'idle' && (await msgs()).some((m) => m.t.startsWith('收到：' + text)), text);
+  }
+  const back = (await msgs()).filter((m) => m.back);
+  const undo = (action, id) => a.post('/api/undo', { sid, action, id });
+  assert.strictEqual((await undo('do', back[2].id)).code, 500);
+  fs.writeFileSync(f, '失敗後自己改的');
+  assert.strictEqual((await undo('do', back[1].id)).code, 200);
+  assert.strictEqual(fs.readFileSync(f, 'utf8'), '改檔一');
+  await undo('back');
+  assert.strictEqual(fs.readFileSync(f, 'utf8'), '失敗後自己改的');
 });

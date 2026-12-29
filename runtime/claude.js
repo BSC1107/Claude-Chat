@@ -48,6 +48,16 @@ function loadSdk() {
   return loaded.get(folder);
 }
 
+// 更新後的檢查：載得起來，這台電腦要用的執行檔也在（npm 下載它失敗時不會報錯）
+async function ready() {
+  await loadSdk();
+  const sdk = core.sdkIn(core.current().folder);
+  const { optionalDependencies = {} } = JSON.parse(fs.readFileSync(path.join(sdk, 'package.json'), 'utf8'));
+  const name = `${core.NAME}-${process.platform}-${process.arch}`;
+  if (process.platform === 'win32' && optionalDependencies[name] && !fs.existsSync(path.join(sdk, '..', '..', name)))
+    throw new Error('Error: Claude 核心沒有下載完整，請檢查網路後再試');
+}
+
 // 可以一邊執行一邊塞新訊息進去的輸入佇列（SDK 的 streaming input）
 function makeInbox() {
   const items = [];
@@ -192,12 +202,12 @@ async function buildCustomTools(spec) {
   });
   return { mcpServers: { [spec.server]: server }, allowedTools: spec.tools.map((t) => `mcp__${spec.server}__${t.name}`) };
 }
-// 平台的工具政策 → SDK 的 PreToolUse hook。onPreTool(name, input) 回傳 { deny: 理由 } 就擋下、{ ask: 理由 } 就一定請示（授權模式再寬也一樣）；檢查出錯時也請示，不默默放行
+// 平台的工具政策 → SDK 的 PreToolUse hook。onPreTool(name, input, { cwd, id }) 回傳 { deny: 理由 } 就擋下、{ ask: 理由 } 就一定請示（授權模式再寬也一樣）；檢查出錯時也請示，不默默放行
 function preToolHook(onPreTool) {
   return async (input) => {
     let r = null;
     try {
-      r = await onPreTool(input.tool_name, input.tool_input || {});
+      r = await onPreTool(input.tool_name, input.tool_input || {}, { cwd: input.cwd || '', id: input.tool_use_id || '' }); // cwd：這時真正的位置，Claude 用過 cd 就和一開始不同
     } catch {
       r = { ask: '安全檢查出錯，請自己確認' };
     }
@@ -394,6 +404,7 @@ async function health() {
 }
 
 module.exports = {
+  ready,
   health,
   preToolHook,
   id: ID,

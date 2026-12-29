@@ -16,4 +16,4 @@ if not exist "node_modules\@anthropic-ai\claude-agent-sdk\package.json" (
     exit /b 1
   )
 )
-powershell -NoProfile -WindowStyle Hidden -Command "Start-Process node -ArgumentList 'server.js' -WorkingDirectory '%~dp0.' -WindowStyle Hidden"
+powershell -NoProfile -WindowStyle Hidden -Command "Start-Process node -ArgumentList 'server.js' -WindowStyle Hidden"

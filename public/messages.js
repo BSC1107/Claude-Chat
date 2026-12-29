@@ -95,7 +95,18 @@ async function undoTo(m) {
 }
 const undoBack = (s) =>
   act(async () => {
-    const { n } = await post('/api/undo', { sid: s.sid, action: 'back' });
+    const go = (force) => post('/api/undo', { sid: s.sid, action: 'back', force });
+    const r = await go(false).catch(async (e) => {
+      if (!e.touched) throw e;
+      const names = e.touched.slice(0, 12).map((x) => '・' + x);
+      const ok = await confirmBox(
+        `這些檔案在復原之後又改過，取消復原會蓋掉後來改的內容：\n\n${names.join('\n')}\n\n要繼續嗎？`,
+        '蓋掉並取消復原',
+      );
+      return ok ? go(true) : null;
+    });
+    if (!r) return;
+    const { n } = r;
     toast(`取消了，${n} 個檔案換回復原前的內容`);
     load();
   });
@@ -318,7 +329,7 @@ function drawMsgs() {
     $('partial').replaceChildren();
     return;
   }
-  if (!chat) return box.replaceChildren(h('div', { class: 'empty' }, '讀取中…'));
+  if (!chat) return box.replaceChildren(h('div', { class: 'empty' }, stuck ? '暫時讀不到這段對話，正在重試…' : '讀取中…'));
   const want = blocks();
   if (chat.total > chat.msgs.length) want.unshift({ key: 'more' + (chat.total - chat.msgs.length), more: 1 });
   // 往上看的時候，記住眼前這一則的位置，前後多了東西也留在原地
@@ -416,6 +427,7 @@ function drawPartial() {
   );
 }
 let fetchN = 0;
+let stuck = false; // 這段對話暫時讀不到，正在重試
 async function fetchChat() {
   const sid = sel,
     n = ++fetchN,
@@ -426,10 +438,16 @@ async function fetchChat() {
     const r = await fetch(`/api/messages?n=${limitN}&sid=${encodeURIComponent(sid)}${from}${start}`),
       j = await r.json();
     if (sel !== sid || n !== fetchN) return;
+    if (r.status === 404) return select(''); // 真的不在了
     if (!r.ok) {
-      select('');
+      // 紀錄檔剛好被別的程式佔用之類的：留在原地，等一下再試
+      if (!stuck) toast('暫時讀不到這段對話，會自動再試：' + (j.error || r.status));
+      stuck = true;
+      if (!chat) drawMsgs();
+      setTimeout(() => sel === sid && n === fetchN && fetchChat(), 2000);
       return;
     }
+    stuck = false;
     chat = j;
     if (from) {
       limitN = Math.max(limitN, j.msgs.length);
@@ -589,7 +607,7 @@ function card(d) {
         {
           class: 'primary',
           'data-key': d.risk ? null : 'KeyY',
-          title: d.risk ? '高風險操作只能用滑鼠按' : 'Alt+Y',
+          title: d.risk ? '高風險操作不能用快捷鍵' : 'Alt+Y',
           onclick: () => go({ action: 'allow' }),
         },
         '批准',
@@ -599,7 +617,7 @@ function card(d) {
         ? h(
             'button',
             { 'data-key': 'KeyA', title: 'Alt+A', onclick: () => go({ action: 'always' }) },
-            '以後同類都批准',
+            '以後同類不用問',
             h('kbd', {}, 'Alt+A'),
           )
         : null,
@@ -611,7 +629,7 @@ function card(d) {
       ),
       why,
     ),
-    d.risk ? h('small', {}, '請看清楚再決定。高風險操作只能用滑鼠按批准。') : null,
+    d.risk ? h('small', {}, '請看清楚再決定。高風險操作不能用快捷鍵，要自己按「批准」。') : null,
   );
 }
 // 批准快捷鍵：按畫面上第一張卡片的按鈕。剛跳出來半秒內不算，免得按到還沒看到的
@@ -633,5 +651,5 @@ document.addEventListener('keydown', (e) => {
   if (Date.now() - pendAt < 500) return;
   const b = c.querySelector(`[data-key=${e.code}]`);
   if (b) b.click();
-  else toast(c.classList.contains('risk') ? '這是高風險操作，請看清楚後用滑鼠按批准' : '這一項沒有「以後都批准」');
+  else toast(c.classList.contains('risk') ? '這是高風險操作，不能用快捷鍵，請看清楚後自己按「批准」' : '這一項沒有「以後同類不用問」');
 });

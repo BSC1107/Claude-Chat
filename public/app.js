@@ -47,7 +47,7 @@ function renewed() {
 }
 $('ta').value = draft().text;
 grow();
-const es = new EventSource('/api/events');
+const es = new EventSource('/api/events?tab=' + TAB);
 es.onopen = () => {
   load().then(() => {
     fetchChat();

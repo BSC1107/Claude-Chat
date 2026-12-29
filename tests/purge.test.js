@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
 const { open, until, wait } = require('./app');
 
 const put = (f, s = 'x') => {
@@ -44,6 +45,7 @@ test('永久刪除：整台找不到這段對話的東西，別段的、專案�
     put(path.join(a.proj('Shop'), 'code.js')),
     put(path.join(a.cfg, 'jobs', 'ffffffff', 'state.json'), JSON.stringify({ sessionId: two })),
     put(path.join(a.cfg, 'dev-mods', one.slice(0, 8), 'mod.js')),
+    put(path.join(a.cfg, 'my-backup', two + '.jsonl')),
   ];
   put(
     path.join(a.cfg, 'history.jsonl'),
@@ -77,6 +79,63 @@ test('永久刪除：整台找不到這段對話的東西，別段的、專案�
 
   put(file, '{"type":"last-prompt"}\n'); // 背後的程序結束時又寫一次
   await until(() => !fs.existsSync(file), '又跑出來的也會再刪');
+});
+test('刪除：使用者自己的備份、別段也用到的附檔不動；被佔用的先記下來，之後會刪', { skip: process.platform !== 'win32' }, async (t) => {
+  const a = await open(t),
+    one = a.chat('Shop', '要刪的', ['問', '答'], 5),
+    two = a.chat('Blog', '分出來的', ['問', '答'], 5),
+    log = (sid, proj) => path.join(a.cfg, 'projects', proj, sid + '.jsonl'),
+    up = (n) => path.join(a.dir, 'data', 'uploads', '2026-01-02', n, 'a.txt'),
+    says = (n) => JSON.stringify({ type: 'user', message: { content: `看\n- ${up(n)}` } }) + '\n',
+    mine = put(path.join(a.cfg, 'my-backup', one + '.jsonl')),
+    busy = put(path.join(a.cfg, 'file-history', one, 'deep', 'er', 'x@v1')),
+    other = put(path.join(a.cfg, 'session-env', one, 'env'));
+  put(up('shared01'));
+  put(up('only0001'));
+  fs.appendFileSync(log(one, 'Shop'), says('shared01') + says('only0001'));
+  fs.appendFileSync(log(two, 'Blog'), says('shared01'));
+  const lock = spawn(
+    'powershell.exe',
+    ['-NoProfile', '-Command', "$f=[IO.File]::Open($env:F,'Open','Read','None'); 'ok'; [void][Console]::In.ReadLine(); $f.Close()"],
+    { env: { ...process.env, F: busy }, windowsHide: true },
+  );
+  t.after(() => lock.kill());
+  await new Promise((r) => lock.stdout.once('data', r));
+  const s = Date.now(),
+    r = await a.post('/api/delete', { sid: one });
+  assert.deepStrictEqual([r.code, r.left], [200, 1]);
+  assert.ok(Date.now() - s < 15000, '不能卡很久');
+  assert.deepStrictEqual(
+    [mine, up('shared01'), up('only0001'), other, busy].map((f) => fs.existsSync(f)),
+    [true, true, false, false, true],
+  );
+  await wait(6000); // 刪除後的複查也過了
+  lock.stdin.end('\n');
+  await wait(500);
+  assert.strictEqual((await a.post('/api/sweep')).left, 0);
+  assert.deepStrictEqual([fs.existsSync(busy), fs.existsSync(mine)], [false, true]);
+
+  // 沒刪掉的附檔之後也會刪；對話又還原回來的就不能刪，清單外面的位置也不碰
+  const todo = path.join(a.dir, 'data', 'undeleted.json'),
+    kept = put(path.join(a.cfg, 'file-history', two, 'x@v1')),
+    outside = put(path.join(a.proj('Shop'), 'code.js'));
+  put(up('late0001'));
+  fs.writeFileSync(
+    todo,
+    JSON.stringify([
+      { path: path.dirname(up('late0001')), sid: one },
+      { path: path.dirname(kept), sid: two },
+      { path: log(two, 'Blog'), sid: two },
+      { path: outside, sid: one },
+      { path: path.join(a.cfg, 'projects'), sid: one }, // 上一層的整個資料夾
+    ]),
+  );
+  await a.post('/api/sweep');
+  assert.deepStrictEqual(
+    [up('late0001'), kept, log(two, 'Blog'), outside].map((f) => fs.existsSync(f)),
+    [false, true, true, true],
+  );
+  assert.ok(!fs.existsSync(todo), '清單也清空');
 });
 test('清殘留：只清沒有對話的舊東西；不讓 Claude Code 自動刪對話', async (t) => {
   const a = await open(t),

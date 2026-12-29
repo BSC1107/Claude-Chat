@@ -8,6 +8,7 @@ const http = require('http');
 const { execFileSync } = require('child_process');
 const move = require('../lib/move');
 const { apply } = require('../lib/update');
+const { open } = require('./app');
 const { dirs } = require('../lib/files');
 const { toMarkdown } = require('../lib/sessions');
 const win = process.platform === 'win32';
@@ -63,6 +64,26 @@ test('搬家：紀錄放到新的專案資料夾，附屬檔案和記憶一起�
   assert.strictEqual(fs.statSync(to).mtimeMs, 1e12);
   assert.strictEqual(JSON.parse(fs.readFileSync(to, 'utf8')).cwd, 'D:\\new_1');
   assert.ok(fs.existsSync(path.join(d, 'D--new-1', 'a', 'x.txt')) && fs.existsSync(path.join(d, 'D--new-1', 'memory', 'MEMORY.md')));
+});
+test('搬家失敗：新位置不留東西，舊的完整，之後可以再試', { skip: !win }, async (t) => {
+  const d = temp(t),
+    f = path.join(d, 'D--old', 'a.jsonl'),
+    x = path.join(d, 'D--old', 'a', 'x.txt'),
+    go = (discard) => move.rehome(f, 'D:\\old', 'D:\\new', d, discard),
+    left = () => fs.readdirSync(path.join(d, 'D--new'));
+  write(f, '{"cwd":"D:\\\\old"}\n');
+  write(x, 'x');
+  write(path.join(d, 'D--old', 'memory', 'MEMORY.md'), 'm');
+  await assert.rejects(
+    go(async () => {
+      fs.rmSync(path.dirname(x), { recursive: true }); // 移到一半才失敗
+      throw Object.assign(new Error('EBUSY: x'), { code: 'EBUSY' });
+    }),
+    /正被別的程式使用/,
+  );
+  assert.deepStrictEqual([left(), fs.existsSync(f), fs.readFileSync(x, 'utf8')], [[], true, 'x']);
+  await go(async () => {});
+  assert.deepStrictEqual(left().sort(), ['a', 'a.jsonl', 'memory']);
 });
 test('選資料夾：位置不在了就往上找', async (t) => {
   const d = temp(t);
@@ -122,6 +143,24 @@ test('一鍵更新：換檔、保留設定；安裝失敗會還原；內容不�
   );
   assert.strictEqual(read('server.js'), 'old');
   assert.ok(!fs.existsSync(path.join(root, 'lib', 'added.js')));
+  // 裝得起來但打不開：一樣還原，套件也裝回原本的
+  const locks = [];
+  await assert.rejects(
+    apply({
+      root,
+      work,
+      zipUrl,
+      version: '9.0.0',
+      install: async () => void locks.push(read('package-lock.json')),
+      check: async () => {
+        throw new Error('打不開');
+      },
+    }),
+    /已還原.*打不開/,
+  );
+  assert.strictEqual(read('server.js'), 'old');
+  assert.ok(!fs.existsSync(path.join(root, 'lib', 'added.js')));
+  assert.deepStrictEqual(locks, [lock('2'), lock('1')]);
   let ran = 0;
   await apply({
     root,
@@ -136,6 +175,39 @@ test('一鍵更新：換檔、保留設定；安裝失敗會還原；內容不�
   assert.strictEqual(read('server.js'), 'new');
   assert.strictEqual(read('lib/added.js'), 'new');
   assert.strictEqual(read('.data/keep.json'), 'mine');
+});
+test('一鍵更新：用 git clone 裝的，新版打不開就退回原本的', async (t) => {
+  const d = temp(t),
+    from = path.join(d, 'from'),
+    root = path.join(d, 'app'),
+    git = (cwd, ...args) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
+        cwd,
+        encoding: 'utf8',
+        stdio: 'pipe',
+      }).trim();
+  write(path.join(from, 'server.js'), 'old');
+  git(from, 'init', '-b', 'main');
+  git(from, 'add', '.');
+  git(from, 'commit', '-m', '1');
+  git(d, 'clone', from, root);
+  const at = git(root, 'rev-parse', 'HEAD');
+  write(path.join(from, 'server.js'), 'new');
+  git(from, 'commit', '-am', '2');
+  const seen = [],
+    go = (ok) =>
+      apply({
+        root,
+        check: async () => {
+          seen.push(fs.readFileSync(path.join(root, 'server.js'), 'utf8'));
+          if (!ok) throw new Error('打不開');
+        },
+      });
+  await assert.rejects(go(false), /已還原.*打不開/);
+  assert.strictEqual(git(root, 'rev-parse', 'HEAD'), at);
+  assert.strictEqual(fs.readFileSync(path.join(root, 'server.js'), 'utf8'), 'old');
+  await go(true);
+  assert.deepStrictEqual([...seen, fs.readFileSync(path.join(root, 'server.js'), 'utf8')], ['new', 'new', 'new']);
 });
 test('搜尋內容：不分大小寫、跨大檔案，工具結果不算', async (t) => {
   const { execFileSync: run } = require('child_process'),
@@ -207,4 +279,54 @@ test('清單的專案資料夾：拿那一行自己的，不拿夾在裡面的',
       [win ? 'D:\\work' : '/d/work', '很長'],
     ],
   );
+});
+test('有專案在連不到的網路資料夾：看圖、改過的檔案、選資料夾都不會讓整個程式停住', { skip: process.platform !== 'win32' }, async (t) => {
+  const a = await open(t);
+  const near = a.chat('Shop', '甲', ['問', '答'], 50);
+  const far = a.chat('Far', '乙', ['問', '答'], 5);
+  const log = path.join(a.cfg, 'projects', 'Far', far + '.jsonl');
+  const root = '\\\\10.255.255.1\\share\\proj';
+  const edit = {
+    type: 'assistant',
+    cwd: root,
+    timestamp: new Date().toISOString(),
+    message: {
+      content: [{ type: 'tool_use', id: 'e1', name: 'Edit', input: { file_path: root + '\\a.js', old_string: 'a', new_string: 'b' } }],
+    },
+  };
+  const lines = fs
+    .readFileSync(log, 'utf8')
+    .trim()
+    .split('\n')
+    .map((x) => JSON.parse(x));
+  fs.writeFileSync(log, [...lines.map((x) => (x.cwd ? { ...x, cwd: root } : x)), edit].map((x) => JSON.stringify(x)).join('\n') + '\n');
+  const pic = path.join(a.proj('Shop'), 'a.png');
+  fs.writeFileSync(pic, 'x');
+  const other = path.join(a.dir, 'b.png'); // 不在任何專案裡：每個專案都要問過
+  fs.writeFileSync(other, 'x');
+  const get = (p) => fetch(a.url + p);
+  const begin = Date.now();
+  let worst = 0;
+  let on = true;
+  const beat = (async () => {
+    while (on) {
+      const s = Date.now();
+      await get('/');
+      worst = Math.max(worst, Date.now() - s);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  })();
+  const img = (f) => get('/api/img?f=' + encodeURIComponent(f)).then((r) => r.status);
+  const got = [
+    await img(pic),
+    await img(other),
+    (await get('/api/changes?sid=' + far)).status,
+    (await get('/api/changes?sid=' + near)).status,
+  ];
+  await a.post('/api/dirs', { path: root });
+  on = false;
+  await beat;
+  assert.deepStrictEqual(got, [200, 403, 200, 200]);
+  assert.ok(worst < 2000, `別的請求等了 ${worst} ms`);
+  assert.ok(Date.now() - begin < 12000, `總共 ${Date.now() - begin} ms`);
 });

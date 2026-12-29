@@ -146,10 +146,13 @@ function drawHead() {
     ]);
   if ($('head')._s === sig) return;
   $('head')._s = sig;
+  document.body.classList.toggle('lost', !!(s && s.gone)); // 標題列有「重新指定」，提示要讓開
   const model = state.models.find((x) => x.id === p.model),
     eff = effortsOf(p.model).length > 1 && state.efforts.find((x) => x.id === p.effort),
     mode = state.modes.find((x) => x.id === p.mode),
-    note = s && (s.gone ? '資料夾已不在，只能看紀錄' : s.elsewhere ? '正開在終端機' : '');
+    note =
+      s &&
+      (s.gone ? (/^\\\\/.test(s.cwd) ? '連不到網路資料夾，只能看紀錄' : '資料夾已不在，只能看紀錄') : s.elsewhere ? '正開在終端機' : '');
   $('head').replaceChildren(
     h(
       'button',
@@ -159,6 +162,7 @@ function drawHead() {
         'aria-label': '打開對話清單',
         onclick: () => {
           document.body.classList.add('nav');
+          toast.done?.(); // 清單上都看得到，提示不要蓋在上面
           $('q').focus();
         },
       },
@@ -189,7 +193,7 @@ function drawHead() {
       ? h(
           'button',
           {
-            class: 'ghost',
+            class: 'ghost ib',
             title: '更多操作',
             'aria-label': '更多操作',
             onclick: (e) => {
@@ -356,7 +360,7 @@ function draw() {
   if (!sel) drawMsgs();
   drawFoot();
   drawPend();
-  const n = state.decisions.length + unread.size;
+  const n = new Set([...state.decisions.map((d) => d.sid), ...unread]).size; // 幾段對話有事：同一段只算一次
   document.title = (n ? `(${n}) ` : '') + 'Claude Chat';
   const u = JSON.stringify([...unread]);
   if (draw._u !== u) {
@@ -420,6 +424,8 @@ function select(sid, at) {
   if (window.Highlight) CSS.highlights.delete('hit');
   keepDrafts();
   sel = sid;
+  stuck = false;
+  toast.done?.(sid);
   localStorage.setItem('sel', sid);
   unread.delete(sid);
   chat = null;
@@ -730,14 +736,15 @@ addEventListener('beforeunload', (e) => {
   const n = state ? state.sessions.filter(active).length : 0;
   if (leave.quiet || !n) return;
   e.preventDefault();
-  leave.at = performance.now();
+  const at = (leave.at = performance.now());
   setTimeout(() => {
-    leave.at = 0;
+    // 詢問框開很久才按「離開」時，這裡也會先跑到，所以晚一點才忘記，免得關掉後又問一次
+    setTimeout(() => leave.at === at && (leave.at = 0), 5000);
     toast(`沒有關閉。${n} 段對話還在執行，關掉視窗會中斷它們`);
   }, 1500); // 按了取消才會走到這裡
 });
 // 跟程式說一聲，它才不用等很久。真的有停下來問過（不是一瞬間就過去），它就不用再問一次
 addEventListener('pagehide', () => {
   const sure = leave.at > 0 && performance.now() - leave.at > 250;
-  navigator.sendBeacon('/api/bye', new Blob([JSON.stringify({ sure })], { type: 'application/json' }));
+  navigator.sendBeacon('/api/bye', new Blob([JSON.stringify({ sure, key: chatKey, tab: TAB })], { type: 'application/json' }));
 });

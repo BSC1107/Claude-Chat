@@ -5,13 +5,15 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { DATA, UPLOADS, HOST, PORT, NO_OPEN, RESTARTED } = require('./lib/env');
-require('./lib/log').install(DATA); // 要最先，後面的錯誤才記得到
+const { DATA, UPLOADS, HOST, PORT, NO_OPEN, RESTARTED, TRIAL } = require('./lib/env');
+const { fail, started } = require('./lib/log').install(DATA, NO_OPEN || TRIAL); // 要最先，後面的錯誤才記得到
 const { send, sendPage, readBody, allowed, oops } = require('./lib/http');
 const { GET, POST, WHILE_UPDATING } = require('./lib/routes');
 const { life, openWindow, watch } = require('./lib/life');
 const uploads = require('./lib/uploads');
+const purge = require('./lib/purge');
 const core = require('./lib/core');
+const claude = require('./runtime/claude');
 
 // 啟動當下的程式內容：再點一次 start.cmd 時，用來分辨正在跑的是不是舊版
 const BUILD = (() => {
@@ -28,7 +30,7 @@ async function handle(req, res) {
   life.seen = Date.now();
   const url = new URL(req.url, 'http://x');
   const pathname = url.pathname;
-  if (!allowed(req, pathname)) return send(res, 403, { error: 'forbidden' });
+  if (!allowed(req, pathname)) return send(res, 403, { error: '程式更新或重新啟動過了，請按 F5 重新整理這個視窗' });
   const routes = req.method === 'GET' ? GET : POST;
   if (!Object.hasOwn(routes, pathname)) return req.method === 'GET' ? sendPage(res, pathname) : send(res, 404, { error: 'not found' });
 
@@ -48,16 +50,16 @@ const server = http.createServer((req, res) => {
 
 // ---------- 啟動 ----------
 // 問正在跑的那一個（只連自己這台電腦）
-function askRunning(method, pathname) {
+function askRunning(method, pathname, key = '') {
   return new Promise((ok, no) => {
-    const headers = { Origin: `http://${HOST}:${PORT}`, 'Content-Type': 'application/json' };
+    const headers = { Origin: `http://${HOST}:${PORT}`, 'Content-Type': 'application/json', 'X-Chat-Key': key };
     const req = http.request({ host: HOST, port: PORT, path: pathname, method, timeout: 10000, headers }, (res) => {
       let text = '';
       res.setEncoding('utf8');
       res.on('data', (c) => (text += c));
       res.on('end', () => {
         try {
-          ok({ code: res.statusCode, body: JSON.parse(text) });
+          ok({ code: res.statusCode, body: pathname === '/' ? text : JSON.parse(text) });
         } catch (err) {
           no(err);
         }
@@ -69,17 +71,25 @@ function askRunning(method, pathname) {
   });
 }
 // 已經有一個在跑：一樣的版本只開視窗；舊版而且沒有對話在執行就請它關掉、換這一個；有對話在執行就不打斷
+let gone = 0;
 async function takeOver() {
   let hash = '';
   try {
     const { body } = await askRunning('GET', '/api/state');
-    if (!Array.isArray(body.sessions) || !Array.isArray(body.modes)) throw new Error(`埠 ${PORT} 被別的程式佔用`);
+    if (!body || !Array.isArray(body.sessions) || !Array.isArray(body.modes)) throw new Error('不是 Claude Chat');
     if (body.build !== BUILD) {
-      if ((await askRunning('POST', '/api/quit')).code === 200) return true;
+      const page = (await askRunning('GET', '/')).body;
+      const [, key] = /<meta name="chat-key" content="([\w-]+)">/.exec(page) || []; // 1.9.0 以前沒有，也不用
+      if ((await askRunning('POST', '/api/quit', key)).code === 200) return true;
       hash = '#update';
     }
   } catch (err) {
-    console.error(err.message);
+    if (/ECONNREFUSED|ECONNRESET/.test(err.code) && !gone++) return true; // 剛好關掉：再試一次
+    return fail(
+      err.message === 'timeout'
+        ? new Error('Claude Chat 已經開著，但是沒有回應。請重新開機，再點一次 start.cmd')
+        : new Error(`連接埠 ${PORT} 被別的程式用掉了。請關掉那個程式或重新開機，再點一次 start.cmd`),
+    );
   }
   if (!NO_OPEN) openWindow(hash);
   setTimeout(() => process.exit(0), 500);
@@ -87,20 +97,23 @@ async function takeOver() {
 }
 let retry = RESTARTED ? 1 : 0; // 舊的關掉後，等它放開連接埠
 server.on('error', async (err) => {
-  if (err.code !== 'EADDRINUSE' || retry > 40) {
-    console.error(err);
-    process.exit(1);
-  }
+  if (err.code !== 'EADDRINUSE' || retry > 40 || TRIAL) return fail(err);
   if (retry || (await takeOver())) {
     retry++;
     setTimeout(() => server.listen(PORT, HOST), 250);
   }
 });
 server.on('listening', () => {
+  started();
   console.log(`Claude Chat：http://${HOST}:${PORT}/`);
+  if (TRIAL) return void setTimeout(() => process.exit(0), 60000); // 叫起試跑的那個會來關；它不在了就自己結束
   watch();
   uploads.clean(UPLOADS);
   core.clean();
+  purge.finish().catch((err) => console.error('上次沒刪完的：', err.message));
   if (!NO_OPEN && !RESTARTED) openWindow();
 });
-server.listen(PORT, HOST);
+const listen = () => server.listen(PORT, HOST);
+// 更新後的試跑：Claude 核心也要載得起來。只是重新啟動就不檢查，核心壞了也要能進來修（健康檢查 → 更新核心）
+if (TRIAL === 'update' && claude.ready) claude.ready().then(listen, fail);
+else listen();

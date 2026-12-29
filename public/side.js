@@ -47,6 +47,8 @@ function drawSide() {
   for (const id of picked) if (!state.sessions.some((s) => s.sid === id)) picked.delete(id);
   drawBulk([...hit.filter((s) => top.includes(s)), ...rows]);
   document.body.classList.toggle('attn', wait.length + done.length > 0);
+  document.body.classList.toggle('ask', wait.length > 0);
+  document.body.style.setProperty('--n', JSON.stringify(wait.length ? String(Math.min(99, wait.length)) : '✓')); // 窄視窗時寫在清單鈕上
   const s2 = JSON.stringify([
     picking && [...picked],
     sel,
@@ -84,6 +86,7 @@ function drawSide() {
       picking
         ? h('input', {
             type: 'checkbox',
+            'data-pick': s.sid,
             'aria-label': '選取 ' + s.title,
             checked: picked.has(s.sid),
             onclick: (e) => {
@@ -96,31 +99,33 @@ function drawSide() {
       picking
         ? null
         : h(
-            'button',
-            {
-              class: 'mo ghost',
-              title: '更多操作',
-              'aria-label': '更多操作：' + s.title,
-              onclick: (e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                more(s, r.left, r.bottom + 2);
+            'div',
+            { class: 'ra' },
+            h(
+              'button',
+              {
+                class: 'mo ghost ib',
+                title: '更多操作',
+                'aria-label': '更多操作：' + s.title,
+                onclick: (e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  more(s, r.left, r.bottom + 2);
+                },
               },
-            },
-            icon('more'),
-          ),
-      picking
-        ? null
-        : h(
-            'button',
-            {
-              class: 'pn ghost',
-              'data-pin': s.sid,
-              'aria-pressed': String(!!s.pin),
-              title: s.pin ? '取消釘選' : '釘選在最上面',
-              'aria-label': (s.pin ? '取消釘選：' : '釘選：') + s.title,
-              onclick: () => label(s, { pin: !s.pin }),
-            },
-            icon('pin'),
+              icon('more'),
+            ),
+            h(
+              'button',
+              {
+                class: 'pn ghost ib',
+                'data-pin': s.sid,
+                'aria-pressed': String(!!s.pin),
+                title: s.pin ? '取消釘選' : '釘選在最上面',
+                'aria-label': (s.pin ? '取消釘選：' : '釘選：') + s.title,
+                onclick: () => label(s, { pin: !s.pin }),
+              },
+              icon('pin'),
+            ),
           ),
     );
   const itemOf = (s, snip, x) =>
@@ -151,7 +156,7 @@ function drawSide() {
     );
   if ($('list')._s !== s2) {
     const on = $('list').contains(document.activeElement) && document.activeElement.dataset,
-      at = on && (on.sid || on.pin);
+      at = on && (on.sid || on.pin || on.pick);
     $('list')._s = s2;
     $('list').replaceChildren(
       top.length
@@ -176,7 +181,9 @@ function drawSide() {
       rest > rows.length ? h('div', { class: 'more' }, `還有 ${rest - rows.length} 段，用搜尋找`) : '',
     );
     if (at) {
-      const b = [...$('list').querySelectorAll(on.pin ? '.pn' : '.it')].find((x) => (x.dataset.sid || x.dataset.pin) === at);
+      const b = [...$('list').querySelectorAll(on.pin ? '.pn' : on.pick ? '[data-pick]' : '.it')].find((x) =>
+        Object.values(x.dataset).includes(at),
+      );
       if (b) b.focus({ preventScroll: true });
     }
   } // 重畫後，鍵盤選到的那一段要接回來
@@ -217,7 +224,7 @@ function drawSide() {
       h(
         'button',
         {
-          class: 'ghost',
+          class: 'ghost ib',
           title: `${ago(L.ts)}更新，點一下重新查`,
           'aria-label': '重新查額度',
           onclick: () => act(() => post('/api/limits', {})),
@@ -365,7 +372,7 @@ async function removePicked() {
     toast(`刪除中… ${i + 1} / ${ids.length}`);
     const s = state.sessions.find((x) => x.sid === sid);
     try {
-      if (await removeOne(sid, how)) bad.push(`「${clip(s ? s.title : sid, 24)}」還有檔案被別的程式用著，晚點到「設定 → 健康檢查」清掉`);
+      if (await removeOne(sid, how)) bad.push(`「${clip(s ? s.title : sid, 24)}」還有檔案被別的程式用著，下次開啟時會自動再刪`);
     } catch (e) {
       bad.push(`「${clip(s ? s.title : sid, 24)}」${e.message}`);
     }
@@ -430,16 +437,18 @@ function more(s, x, y) {
     s.undone ? it('取消剛才的檔案復原', () => undoBack(s)) : null,
     it('匯出成檔案（Markdown）', () => h('a', { href: '/api/export?sid=' + encodeURIComponent(s.sid), download: '' }).click()),
     s.gone ? it('重新指定專案資料夾…', () => relink(s)) : it('開啟專案資料夾', () => act(() => post('/api/open', { sid: s.sid }))),
+    h('hr'),
     it(
       '刪除…',
       async () => {
         const how = await askDelete(`「${clip(s.title, 40)}」`);
         if (how)
           act(async () => {
+            toast('刪除中…');
             const left = await removeOne(s.sid, how);
             toast(
               left
-                ? '刪了，但還有檔案被別的程式用著，晚點到「設定 → 健康檢查」清掉'
+                ? '刪了，但還有檔案被別的程式用著，下次開啟時會自動再刪'
                 : how === 'bin'
                   ? '已移到資源回收筒'
                   : '已永久刪除，沒有留下東西',

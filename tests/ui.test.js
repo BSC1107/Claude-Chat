@@ -162,6 +162,7 @@ test('畫面：正在看的對話留在原本的位置，只標示出來', { ski
     !(await p.js(`[...document.querySelectorAll('#list .sec')].some((x) => x.textContent === '執行中')`)),
     '自己在看的不移到「執行中」',
   );
+  await p.see(`![...document.querySelectorAll('#list .sec')].some((x) => x.textContent === '7 天內')`); // 送出後會移到「今天」，等清單排好再點，不然會點空
   await p.click('.it', '文章分頁');
   await p.see(`[...document.querySelectorAll('#list .sec')].some((x) => x.textContent === '執行中')`);
   await p.js(
@@ -300,7 +301,7 @@ test('畫面：關視窗前，還有對話在執行才問；按取消就留著',
   assert.strictEqual((await a.one(ids.a)).status, 'working');
   p.cmd('Page.close');
   await until(() => p.dialogs.length === 2, '再關一次');
-  await wait(400);
+  await wait(2500); // 看久一點才按「離開」，也不能又問一次
   p.cmd('Page.handleJavaScriptDialog', { accept: true }); // 分頁關了就不會有回應，不用等
   await until(a.gone, '確定要關：程式結束，不再問第二次');
 });
@@ -338,6 +339,44 @@ test('畫面：左下角看得到 Claude 和 GitHub 有沒有連上，點開可�
   assert.deepStrictEqual(p.errors, []);
 });
 
+test('畫面：暫時讀不到對話時留在原地再試；標題的數字一段只算一次；鑰匙換了也送得出去', { skip }, async (t) => {
+  const { p, ids, a, shot } = await setup(t);
+  await p.js(
+    `(window.realFetch = fetch, window.fetch = async (u, o) => (window.bad && String(u).startsWith('/api/messages') ? new Response('{"error":"EBUSY"}', { status: 500 }) : realFetch(u, o)), window.bad = true)`,
+  );
+  await p.click('.it', '結帳金額算錯');
+  await p.see(`$('msgs').textContent.includes('正在重試')`);
+  assert.strictEqual(await p.js('sel'), ids.a);
+  await p.js('window.bad = false');
+  await p.see(`$('msgs').textContent.includes('查一下運費')`, '自己讀回來');
+  await p.js('window.bad = true, fetchChat()');
+  assert.ok(await p.js(`sel === '${ids.a}' && $('msgs').textContent.includes('查一下運費')`), '已經看得到的不清掉');
+  await p.js(`window.bad = false, chatKey = 'old'`);
+  await send(p, '批准');
+  await p.see(`!!document.querySelector('.card.perm')`);
+  await p.js(`(unread.add(sel), draw())`);
+  assert.strictEqual(await p.js('document.title'), '(1) Claude Chat');
+  await p.click('.it', '首頁輪播圖');
+  await p.size(600, 800);
+  await p.see(`getComputedStyle(document.querySelector('#head .navb'), '::after').content === '"1"'`, '窄視窗看得到幾段在等');
+  await p.js(`toast('結帳金額算錯：等你批准：執行指令：npm test', '${ids.a}')`);
+  await wait(500); // 等清單收起來
+  assert.ok(await p.js(`$('toast').getBoundingClientRect().bottom <= $('log').getBoundingClientRect().top + 1`), '提示不擋住對話內容');
+  for (const w of [400, 780, 900, 1200]) {
+    await p.size(w, 800);
+    await p.js(`toast('結帳金額算錯：等你批准：執行指令：' + 'npm test '.repeat(20), '${ids.a}')`);
+    await wait(400);
+    assert.ok(
+      await p.js(
+        `(() => { const b = [...document.querySelectorAll('#head button')].filter((x) => x.checkVisibility()).pop().getBoundingClientRect(), t = $('toast').getBoundingClientRect(); return t.right <= b.left && t.height < 60; })()`,
+      ),
+      w + ' 寬：右上角的按鈕按得到',
+    );
+  }
+  await shot('narrow-wait');
+  assert.strictEqual((await a.state()).decisions.length, 1);
+  assert.deepStrictEqual(p.errors, []);
+});
 test('畫面：做完再重新啟動，換好後畫面自己更新，剛完成的標記和草稿還在', { skip }, async (t) => {
   const { p, ids, a, shot } = await setup(t),
     pid = (await a.state()).pid;
@@ -411,7 +450,8 @@ test('畫面：寫到一半的字不會不見；背景工作看得到、停得�
   assert.deepStrictEqual(await whys(), ['先不要', ''], '切走再回來');
   await wait(600);
   await p.click('.card .danger');
-  await p.see(`$('msgs').textContent.includes('被拒絕：使用者拒絕：先不要')`);
+  await p.see(`$('msgs').textContent.includes('被拒絕：使用者拒絕：先不要') && document.querySelectorAll('.card').length === 1`);
+  await wait(600);
   await p.click('.card .danger');
   await p.see(`!document.querySelector('.card') && !busy(cur())`);
   await p.js(
@@ -505,4 +545,33 @@ test('畫面：復原檔案、改過的檔案', { skip }, async (t) => {
   await p.see(`document.querySelector('.chg .diff').textContent.includes('改檔二')`);
   await shot('changes');
   assert.deepStrictEqual(p.errors, []);
+});
+test('畫面：訊息送到了但沒收到回應，自動再試，不會送兩次，也不會把字放回輸入框', { skip }, async (t) => {
+  const { p, a, ids } = await setup(t);
+  await p.click('.it', '結帳金額算錯');
+  await p.see(`$('msgs').textContent.includes('查一下運費')`);
+  await p.js(`window.real = fetch; window.cut = 0; window.fetch = async (u, o) => {
+    const r = await real(u, o);
+    if (u === '/api/send' && !cut++) throw new TypeError('Failed to fetch');
+    return r;
+  }`);
+  await send(p, '只送一次');
+  await p.see(`$('msgs').textContent.includes('收到：只送一次')`);
+  await p.see('cut === 2 && !sending');
+  await wait(300);
+  const { msgs } = await (await fetch(`${a.url}/api/messages?sid=${ids.a}`)).json();
+  assert.strictEqual(msgs.filter((m) => m.r === 'u' && m.t === '只送一次').length, 1);
+  assert.strictEqual(await p.js(`$('ta').value`), '');
+  assert.deepStrictEqual(p.errors, []);
+});
+test('畫面：清單上的 ⋯ 和圖釘一樣大、不重疊，長標題讓出位置', { skip }, async (t) => {
+  const a = await open(t);
+  a.chat('Shop', '很長的標題'.repeat(12), ['問', '答'], 5);
+  const p = await page(t, a);
+  const [x, y] = await p.js(`(() => { const r = document.querySelector('.it').getBoundingClientRect(); return [r.x + 40, r.y + 10]; })()`);
+  await p.cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await p.see(`getComputedStyle(document.querySelector('.mo')).opacity === '1'`);
+  const [title, more, pin] = await p.js(`['.it b', '.mo', '.pn'].map((q) => document.querySelector(q).getBoundingClientRect().toJSON())`);
+  assert.deepStrictEqual([more.width, more.height, more.top], [pin.width, pin.height, pin.top]);
+  assert.ok(title.right <= more.left && more.right <= pin.left, JSON.stringify([title.right, more.left, more.right, pin.left]));
 });

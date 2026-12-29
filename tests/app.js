@@ -29,7 +29,8 @@ async function until(fn, what, ms = 15000) {
   throw new Error('等不到：' + what);
 }
 // window：連開視窗、關視窗的部分也要測（不會真的開，記在 window.log）
-async function open(t, { window = false } = {}) {
+// root：用別的資料夾裡的程式（測試壞掉的版本用）
+async function open(t, { window = false, root = path.join(__dirname, '..') } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-test-')),
     cfg = path.join(dir, 'claude'),
     port = await freePort(),
@@ -69,16 +70,17 @@ async function open(t, { window = false } = {}) {
   delete env.NODE_TEST_CONTEXT;
   fs.mkdirSync(env.TEMP);
   spawn(process.execPath, ['server.js', ...(window ? [] : ['--no-open'])], {
-    cwd: path.join(__dirname, '..'),
+    cwd: root,
     env,
     stdio: 'ignore',
     windowsHide: true,
   });
   const state = async () => (await fetch(url + '/api/state')).json();
+  const key = async () => /name="chat-key" content="([^"]+)"/.exec(await (await fetch(url)).text())[1]; // 重新啟動後會換
   const post = async (p, body) => {
     const r = await fetch(url + p, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: url },
+      headers: { 'Content-Type': 'application/json', Origin: url, 'X-Chat-Key': await key() },
       body: JSON.stringify(body || {}),
     });
     return { code: r.status, ...(await r.json()) };
@@ -105,6 +107,7 @@ async function open(t, { window = false } = {}) {
     url,
     chat,
     state,
+    key,
     post,
     // 程式結束了沒：只看連接埠，不送請求（送了它會以為還有人在用）
     gone: () =>

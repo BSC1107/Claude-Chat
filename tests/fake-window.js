@@ -12,6 +12,10 @@ cp.spawn = (cmd, args, o) => {
   note('open');
   return { on() {}, unref() {} };
 };
+// 「打不開」的訊息
+const { spawnSync } = cp;
+cp.spawnSync = (cmd, args, o) =>
+  /powershell/.test(cmd) && o.env.CHAT_MSG ? note('tell ' + o.env.CHAT_MSG.replace(/\n/g, ' ')) : spawnSync(cmd, args, o);
 files.confirmBox = async () => {
   note('ask');
   return fs.existsSync(path.join(dir, 'answer.txt')) && fs.readFileSync(path.join(dir, 'answer.txt'), 'utf8') === 'yes';
