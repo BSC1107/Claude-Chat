@@ -130,9 +130,10 @@ Claude Code 的對話視窗。不用再盯著終端機，在瀏覽器裡接續�
 - 出問題時看 `.data/error.log`。
 - **接手時從這裡開始：** `git clone` → `npm install` → `npm test` 全過，再改。每改一次就跑 `npm test`；和 Claude 有關的（`runtime/`、`lib/core.js`）再跑 `npm run check-claude -- --chat`。
 - 改高風險規則時，在 `tests/policy.test.js` 同時加「要問」和「不要多問」的例子，也要留意很長的指令不能變慢（有測試）。
-- 發佈：改 `package.json` 和 `package-lock.json` 的版本號，推到 `main`，使用者就會看到更新鈕。所以版本號要等測試都過了再改。
+- 發佈：照 [CLAUDE.md](CLAUDE.md) 的步驟。要在 GitHub 建立正式版本（Releases），使用者才會看到更新鈕。
+- 開發記憶：[docs/開發記憶.md](docs/開發記憶.md) 記著過去的決定、原因和踩過的坑。用 Claude Code 打開這個資料夾會自動讀到，不用另外設定。
 - 換內附的核心：改 `package.json` 裡 `@anthropic-ai/claude-agent-sdk` 的版本，`npm install`，再跑上面兩種檢查。
-- 程式怎麼分：`server.js` 啟動和分派；`lib/routes.js` 畫面會呼叫的功能；`lib/agents.js` 執行對話；`lib/policy.js` 和 `lib/scope.js` 高風險判斷，`lib/script-files.js` 找出指令會執行的檔案，`lib/code-risk.js` 看 Python、Node 的內容；`lib/dialog.js` 系統視窗；`lib/grants.js` 允許過的操作；`lib/core.js` 更新 Claude 核心；`lib/health.js` 健康檢查；`lib/purge.js` 刪除對話；`lib/undo.js` 復原檔案；`lib/life.js` 開關視窗、重新啟動、更新；`lib/config.js` 設定檔；`public/` 畫面，載入順序在 `index.html`。
+- 程式怎麼分：`server.js` 啟動和分派；`lib/routes.js` 畫面會呼叫的功能；`lib/agents.js` 執行對話；`lib/policy.js` 和 `lib/scope.js` 高風險判斷，`lib/script-files.js` 找出指令會執行的檔案，`lib/code-risk.js` 看 Python、Node 的內容；`lib/explain.js` 批准時的白話說明；`lib/dialog.js` 系統視窗；`lib/grants.js` 允許過的操作；`lib/core.js` 更新 Claude 核心；`lib/health.js` 健康檢查；`lib/purge.js` 刪除對話；`lib/undo.js` 復原檔案；`lib/life.js` 開關視窗、重新啟動、更新；`lib/config.js` 設定檔；`public/` 畫面，載入順序在 `index.html`。
 
 ## 授權
 
