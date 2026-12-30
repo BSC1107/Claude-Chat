@@ -17,7 +17,7 @@
 
 ## 改完之後
 
-1. `npm test` 全過；有修問題就補測試。
+1. 有修問題就補測試。完整測試推 PR 後由 GitHub 跑，不用先在自己電腦跑完；想先確認時，只跑相關的那個檔案（`node --test tests/檔名`）。沒過就在同一個 PR 修到過。
 2. 動到 `runtime/`、`lib/core.js` 或 SDK 版本：再跑 `npm run check-claude -- --chat`（用真的 Claude，會花一點額度）。
 3. 動到畫面：實際截圖看深色、淺色和窄視窗。`public/` 在啟動時載入，要在「設定」按「重新啟動」才看得到。
 4. `npm run format` 排版。
