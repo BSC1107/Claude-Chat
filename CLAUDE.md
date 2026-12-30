@@ -23,10 +23,14 @@
 4. `npm run format` 排版。
 5. 有新的決定或踩到新的坑，更新 `docs/開發記憶.md`。Claude 自己的記憶只留在那台電腦，不會跟著 Git 走。
 
+## 改動怎麼進 main
+
+`main` 不能直接推：開新分支、推上去、開 PR，GitHub 的自動測試（`test`）通過後，由維護者按合併。沒有寫入權限的人先 fork 再送 PR。
+
 ## 發佈
 
 1. `package.json` 和 `package-lock.json` 的版本號一起改；新檔案都要提交，漏掉會打不開。
-2. 推到 `release/x.y.z` 分支，等 GitHub 的自動測試通過。
-3. 快轉合併到 `main` 並推送，再刪掉那個分支。`main` 不能強制覆寫。
-4. 用 `gh release create vx.y.z` 建立正式版本。2.1.0 以後的程式只認這個，沒建立就不會有人收到更新。
+2. 推到 `release/x.y.z` 分支並開 PR，等自動測試通過。
+3. 維護者合併 PR，再刪掉那個分支。
+4. 用 `gh release create vx.y.z --target main` 建立正式版本。2.1.0 以後的程式只認這個，沒建立就不會有人收到更新。
 5. 2.0.0 以前的程式看的是 `main` 的版本號，所以版本號要等第 2 步通過才進 `main`。
