@@ -18,6 +18,7 @@ const ICONS = {
   find: '<circle cx="7" cy="7" r="4.25"/><path d="m10.2 10.2 3.3 3.3"/>',
   shield: '<path d="M8 2 3.5 3.8v3.7c0 3 1.9 5.2 4.5 6.5 2.6-1.3 4.5-3.5 4.5-6.5V3.8z"/>',
   keys: '<rect x="1.5" y="4" width="13" height="8.5" rx="1.5"/><path d="M4.5 7h.01M8 7h.01M11.5 7h.01M5.5 9.8h5"/>',
+  desk: '<rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M8 11v2.5M5.5 13.5h5"/>',
   pull: '<path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/>',
   warn: '<path d="M8 3v6.5M8 12.8v.1"/>',
   minus: '<path d="M4 8h8"/>',

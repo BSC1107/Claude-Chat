@@ -60,6 +60,7 @@ async function open(t, { window = false, root = path.join(__dirname, '..') } = {
     CHAT_PORT: String(port),
     CHAT_DATA: path.join(dir, 'data'),
     CHAT_STOP_MS: '1500',
+    CHAT_LINK_DIR: dir, // 建立圖示時不要放到真的桌面
     TEMP: path.join(dir, 'tmp'), // 刪對話會清系統暫存區裡的東西，測試不能碰到真的
     TMP: path.join(dir, 'tmp'),
     TMPDIR: path.join(dir, 'tmp'),

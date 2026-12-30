@@ -148,6 +148,21 @@ $('set').onclick = (e) =>
           type: 'button',
           onclick: () => {
             close();
+            act(async () => {
+              await post('/api/shortcut');
+              toast('桌面和開始功能表有「Claude Chat」圖示了，以後點它就能打開');
+            });
+          },
+        },
+        icon('desk'),
+        '建立桌面圖示',
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          onclick: () => {
+            close();
             restart();
           },
         },
