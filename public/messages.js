@@ -581,6 +581,7 @@ function card(d) {
     );
     return f;
   }
+  const p = d.plain;
   const why = h('input', { type: 'text', placeholder: '拒絕的理由或改做什麼（可不填）', autocomplete: 'off' }),
     plan = d.tool === 'ExitPlanMode';
   return h(
@@ -592,12 +593,16 @@ function card(d) {
       {},
       plan
         ? '計畫寫好了，要照這樣做嗎？'
-        : /^(Bash|PowerShell)$/.test(d.tool)
-          ? '要執行這個指令嗎？'
-          : d.tool === 'Monitor'
-            ? '要在背景一直執行這個指令嗎？'
-            : '想要' + d.summary,
+        : p
+          ? 'Claude 想要' + p.what
+          : /^(Bash|PowerShell)$/.test(d.tool)
+            ? '要執行這個指令嗎？'
+            : d.tool === 'Monitor'
+              ? '要在背景一直執行這個指令嗎？'
+              : '想要' + d.summary,
     ),
+    p ? plainBox(p) : null,
+    p && !d.diff ? h('div', { class: 'raw' }, d.detail && /^(Bash|PowerShell|Monitor)$/.test(d.tool) ? '原始指令' : '詳細內容') : null,
     plan ? md(d.detail, 'plan md') : d.diff ? diffBox(d.diff) : h('pre', {}, d.detail),
     h(
       'div',
@@ -632,6 +637,24 @@ function card(d) {
     d.risk ? h('small', {}, '請看清楚再決定。高風險操作不能用快捷鍵，要自己按「批准」。') : null,
   );
 }
+// 白話說明：會怎樣、能不能復原
+const plainBox = (p) =>
+  h(
+    'div',
+    { class: 'plain' },
+    p.steps.length > 1
+      ? h(
+          'ol',
+          {},
+          p.steps.map((x) => h('li', {}, x)),
+        )
+      : p.steps.length
+        ? h('p', {}, h('b', {}, '實際動作'), h('span', {}, p.steps[0]))
+        : null,
+    p.effect ? h('p', {}, h('b', {}, '會怎樣'), h('span', {}, p.effect)) : null,
+    p.undo ? h('p', {}, h('b', {}, '能復原嗎'), h('span', {}, p.undo)) : null,
+    p.says ? h('p', {}, h('b', {}, 'Claude 說'), h('span', {}, p.says)) : null,
+  );
 // 批准快捷鍵：按畫面上第一張卡片的按鈕。剛跳出來半秒內不算，免得按到還沒看到的
 let pendAt = 0;
 document.addEventListener('keydown', (e) => {

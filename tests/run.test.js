@@ -39,12 +39,15 @@ test('批准：一般指令可以記住，高風險的不行；拒絕會帶上�
   await a.post('/api/send', { sid, text: '批准' });
   let d = await next();
   assert.ok(d.canAlways && !d.risk);
+  assert.match(d.plain.what, /執行這個專案的測試/); // 白話說明一起送到畫面
   assert.strictEqual((await a.one(sid)).status, 'waiting');
   await a.post('/api/decide', { id: d.id, action: 'allow' });
   await until(async () => (await last()) === '已批准', '批准後繼續');
   await a.post('/api/send', { sid, text: '危險' });
   d = await next();
   assert.ok(d.risk && !d.canAlways);
+  assert.match(d.plain.what, /上傳/);
+  assert.ok(d.plain.effect && d.plain.undo);
   assert.strictEqual((await a.post('/api/decide', { id: d.id, action: 'always' })).code, 400);
   await a.post('/api/decide', { id: d.id, action: 'deny', message: '先不要' });
   await until(async () => /先不要/.test(await last()), '拒絕後繼續');

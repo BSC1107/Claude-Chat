@@ -34,6 +34,7 @@ async function page(t, app) {
     ],
     { stdio: 'ignore', windowsHide: true },
   );
+  const ended = new Promise((ok) => browser.on('exit', ok));
   const port = await until(() => fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0], '瀏覽器啟動', 30000);
   const target = await until(
     async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((x) => x.type === 'page' && x.url.startsWith(app.url)),
@@ -69,6 +70,7 @@ async function page(t, app) {
     await Promise.race([cmd('Browser.close'), wait(2000)]);
     ws.close();
     browser.kill(); // 分頁自己關掉的話，上面那句送不到
+    await Promise.race([ended, wait(5000)]); // 真的結束了才能刪資料夾，不然它會再寫回來
     await wait(300);
   });
   await cmd('Runtime.enable');

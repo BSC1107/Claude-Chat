@@ -194,10 +194,14 @@ test('一鍵更新：用 git clone 裝的，新版打不開就退回原本的', 
   const at = git(root, 'rev-parse', 'HEAD');
   write(path.join(from, 'server.js'), 'new');
   git(from, 'commit', '-am', '2');
+  git(from, 'tag', 'v9.0.0');
+  write(path.join(from, 'server.js'), 'later'); // 推到 main、還沒正式發佈的：不能換過去
+  git(from, 'commit', '-am', '3');
   const seen = [],
     go = (ok) =>
       apply({
         root,
+        version: '9.0.0',
         check: async () => {
           seen.push(fs.readFileSync(path.join(root, 'server.js'), 'utf8'));
           if (!ok) throw new Error('打不開');
@@ -246,6 +250,22 @@ test('搜尋內容：不分大小寫、跨大檔案，工具結果不算', async
   assert.strictEqual(find('有 needle 和').length, 1);
   assert.strictEqual(find('別的').length, 1);
   assert.strictEqual(find('沒有這個').length, 0);
+  // 同一個程式連續找：變長的只接著讀，整個改寫過的重新讀
+  const f = path.join(d, 'projects', 'p', id(2) + '.jsonl');
+  const js = `const S = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'sessions.js'))}), fs = require('fs'), f = process.argv[1];
+    const n = async (q) => (await S.search(q)).length;
+    (async () => {
+      const out = [await n('後來'), await n('別的')];
+      fs.appendFileSync(f, process.argv[2].slice(0, 40));
+      out.push(await n('後來'));
+      fs.appendFileSync(f, process.argv[2].slice(40) + '\\n');
+      out.push(await n('後來'), await n('別的'), await n('後來'));
+      fs.writeFileSync(f, process.argv[2].replaceAll('後來', '全部換掉，而且比原本的還要長很多很多'.repeat(20)) + '\\n');
+      out.push(await n('後來'), await n('別的'), await n('全部換掉'));
+      console.log(JSON.stringify(out));
+    })();`;
+  const got = run(process.execPath, ['-e', js, f, line('user', '後來加的')], { env: { ...process.env, CLAUDE_CONFIG_DIR: d } });
+  assert.deepStrictEqual(JSON.parse(got), [0, 1, 0, 1, 1, 1, 0, 0, 1]);
 });
 test('清單的專案資料夾：拿那一行自己的，不拿夾在裡面的', async (t) => {
   const d = temp(t),
@@ -327,6 +347,11 @@ test('有專案在連不到的網路資料夾：看圖、改過的檔案、選�
   on = false;
   await beat;
   assert.deepStrictEqual(got, [200, 403, 200, 200]);
+  const dots = path.join(a.proj('Shop'), '..pics', 'a.png'); // 名稱以 .. 開頭，還是在專案裡
+  fs.mkdirSync(path.dirname(dots));
+  fs.writeFileSync(dots, 'x');
+  assert.strictEqual(await img(dots), 200);
+  assert.strictEqual(await img(path.join(a.proj('Shop'), '..', 'b.png')), 403);
   assert.ok(worst < 2000, `別的請求等了 ${worst} ms`);
   assert.ok(Date.now() - begin < 12000, `總共 ${Date.now() - begin} ms`);
 });

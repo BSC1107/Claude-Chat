@@ -1196,6 +1196,39 @@ th {
 .card.perm > b {
   display: block;
 }
+.card.perm > b:has(+ .plain) {
+  font-size: var(--t4);
+  line-height: 1.4;
+}
+.card .rk + b:has(+ .plain) {
+  margin-top: 4px;
+}
+/* 白話說明：先看這裡就知道要做什麼，原始指令放在下面 */
+.plain {
+  margin: 8px 0;
+}
+.plain ol {
+  margin: 0 0 8px;
+  padding-left: 1.6em;
+}
+.plain p {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  gap: 8px;
+  margin: 2px 0;
+}
+.plain p b {
+  color: var(--dim);
+  font-weight: 400;
+}
+.card .raw {
+  color: var(--dim);
+  font-size: var(--t1);
+}
+.card .raw + pre {
+  margin-top: 2px;
+  max-height: 22vh;
+}
 .row kbd {
   margin-left: 8px;
   padding: 0 5px;

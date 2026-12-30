@@ -94,7 +94,8 @@ async function open(t, { window = false, root = path.join(__dirname, '..') } = {
       await wait(250);
       try {
         fs.rmSync(dir, { recursive: true, force: true });
-        return;
+        await wait(300);
+        if (!fs.existsSync(dir)) return; // 還沒關好的程式會再寫回來
       } catch {
         /* 還有程式沒放開，再等一下 */
       }
@@ -121,5 +122,14 @@ async function open(t, { window = false, root = path.join(__dirname, '..') } = {
     proj: (p) => path.join(dir, p),
     one: async (sid) => (await state()).sessions.find((s) => s.sid === sid),
   };
+}
+// 測試中途被打斷、電腦太忙時會留下暫存資料夾：超過一天的順手清掉
+for (const name of fs.readdirSync(os.tmpdir()).filter((x) => x.startsWith('cc-test-'))) {
+  const old = path.join(os.tmpdir(), name);
+  try {
+    if (Date.now() - fs.statSync(old).mtimeMs > 86400000) fs.rmSync(old, { recursive: true, force: true });
+  } catch {
+    /* 別的測試正在清，或還有程式在用 */
+  }
 }
 module.exports = { open, until, wait };
