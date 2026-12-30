@@ -575,3 +575,20 @@ test('畫面：清單上的 ⋯ 和圖釘一樣大、不重疊，長標題讓出
   assert.deepStrictEqual([more.width, more.height, more.top], [pin.width, pin.height, pin.top]);
   assert.ok(title.right <= more.left && more.right <= pin.left, JSON.stringify([title.right, more.left, more.right, pin.left]));
 });
+test('畫面：設定裡可以建立桌面圖示，捷徑指到這個資料夾', { skip: skip || (process.platform !== 'win32' && '只有 Windows') }, async (t) => {
+  const { a, p } = await setup(t);
+  await p.click('#set');
+  await p.click('.pop button', '建立桌面圖示');
+  await p.see(`$('toast').textContent.includes('圖示了')`, '說已經建好');
+  const link = path.join(a.dir, 'Claude Chat.lnk');
+  const ps =
+    '$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK); [Console]::OutputEncoding=[Text.Encoding]::UTF8; $s.Arguments; $s.WorkingDirectory; $s.IconLocation; $s.WindowStyle';
+  const got = require('child_process')
+    .execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], { env: { ...process.env, LINK: link }, encoding: 'utf8' })
+    .trim()
+    .split(/\r?\n/);
+  const root = path.join(__dirname, '..');
+  assert.deepStrictEqual(got, ['/c .\\start.cmd', root, path.join(root, 'public', 'icon.ico') + ',0', '7']);
+  assert.ok(fs.existsSync(path.join(root, 'public', 'icon.ico')));
+  assert.deepStrictEqual(p.errors, []);
+});
